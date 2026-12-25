@@ -205,8 +205,8 @@ h2 { padding: 12px 8px 4px; font-size: 13px; font-weight: 600; color: var(--soft
 .one { display: flex; align-items: center; gap: 4px; min-height: 40px; }
 .one .words { margin-left: 6px; }
 /* a group's call */
-.push.wide { margin: 4px 8px 10px; }
-.row + .push.wide { margin-top: 12px; }
+.tops { display: flex; gap: 8px; margin: 4px 8px 10px; }
+.tops [aria-pressed="true"], .tops [aria-pressed="true"]:hover { border-color: var(--ink); background: var(--ink); color: var(--panel); }
 .tiles { position: relative; display: grid; grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); gap: 8px; flex: 1; min-height: 0; padding: 8px; background: var(--stage); }
 .tile { position: relative; cursor: pointer; display: grid; place-items: center; min-width: 0; min-height: 0; overflow: hidden; border-radius: 9px; background: #1d262b; color: #e9eff1; }
 .pick { position: absolute; inset: 0; border-radius: inherit; }
@@ -240,16 +240,11 @@ h2 { padding: 12px 8px 4px; font-size: 13px; font-weight: 600; color: var(--soft
 .zooms { touch-action: none; }
 .tile.near, .near, .near .pick { cursor: grab; }
 .near:active, .near .pick:active { cursor: grabbing; }
-.zoom { position: absolute; top: 8px; right: 8px; z-index: 1; display: flex; align-items: center; border-radius: 9px; background: rgb(12 17 19 / .72); color: #e9eff1; cursor: default; }
+.zoom { position: absolute; top: 8px; right: 8px; z-index: 1; min-width: 38px; height: 26px; padding: 0 8px; border-radius: 13px; background: rgb(12 17 19 / .6); color: #e9eff1; font-size: 13px; font-variant-numeric: tabular-nums; cursor: pointer; }
+.zoom:hover { background: rgb(12 17 19 / .85); }
+.zoom:focus-visible { outline-color: #e9eff1; }
 .stage .zoom { top: 14px; right: 14px; }
-.zoom button { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; }
-.zoom button:hover:enabled { background: rgb(233 239 241 / .16); }
-.zoom :focus-visible { outline-color: #e9eff1; outline-offset: -2px; }
-.zoom input { appearance: none; -webkit-appearance: none; width: 96px; height: 34px; padding: 0; border: 0; background: none; cursor: pointer; }
-.zoom input::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: rgb(233 239 241 / .4); }
-.zoom input::-moz-range-track { height: 4px; border-radius: 2px; background: rgb(233 239 241 / .4); }
-.zoom input::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; margin-top: -6px; border-radius: 8px; background: #e9eff1; }
-.zoom input::-moz-range-thumb { width: 16px; height: 16px; border: 0; border-radius: 8px; background: #e9eff1; }
+@media (pointer: coarse) { .zoom::after { content: ''; position: absolute; inset: -9px -6px; } } /* small to see, not to press */
 
 /* a call takes the whole page: pulling down on it doesn't reload it */
 .on-call { overscroll-behavior: none; }
@@ -294,10 +289,6 @@ h2 { padding: 12px 8px 4px; font-size: 13px; font-weight: 600; color: var(--soft
   .control[aria-pressed="true"]:active:enabled { background: var(--ink); }
   .control.stop:active:enabled { background: #c93a14; }
   .grip.corner { width: 44px; height: 44px; }
-  .zoom button { width: 44px; height: 44px; }
-  .zoom input { height: 44px; }
-  .zoom input::-webkit-slider-thumb { width: 24px; height: 24px; margin-top: -10px; border-radius: 12px; }
-  .zoom input::-moz-range-thumb { width: 24px; height: 24px; border-radius: 12px; }
 }
 /* it fills a phone's screen already, and the room is needed */
 @media (pointer: coarse) and (max-width: 520px) { .control.full { display: none; } }

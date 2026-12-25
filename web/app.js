@@ -271,16 +271,20 @@ function aboutView() {
     : [empty('Nobody else yet', 'When other people join this group, you can call them here.')]))];
 }
 
+let only = false; // just the groups
 function contactsView() {
-  const first = inTlon();
+  let first = inTlon();
+  if (!people.groups.length) only = false;
+  if (only && first?.who) first = null;
   const contacts = people.contacts.filter((who) => who !== first?.who);
   const groups = people.groups.filter((g) => g !== first?.g);
-  const several = make('button', { className: 'push wide', onclick: pickPeople }, icon('add'), 'New group call');
+  const several = make('div', { className: 'tops' }, make('button', { className: 'push', onclick: pickPeople }, icon('add'), 'New group call'),
+    !!people.groups.length && make('button', { className: 'push', 'aria-pressed': String(only), title: only ? 'Show everyone' : 'Show only groups', onclick: () => { only = !only; draw(); document.querySelector('.tops [aria-pressed]')?.focus(); } }, icon('people'), 'Groups'));
   if (!first && !contacts.length && !groups.length) return ready ? [make('div', { className: 'list' }, several), empty('No contacts yet', 'Your contacts and groups in Tlon, and your pals, show up here. To call any ship, type its name above.')] : [];
   return [make('div', { className: 'list' }, [
-    ...first ? [make('h2', {}, 'Open in Tlon'), first.who ? person(first.who) : groupRow(first.g)] : [],
     several,
-    contacts.length && make('h2', {}, 'Contacts'), ...contacts.map((who) => person(who)),
+    ...first ? [make('h2', {}, 'Open in Tlon'), first.who ? person(first.who) : groupRow(first.g)] : [],
+    !only && contacts.length && make('h2', {}, 'Contacts'), ...(only ? [] : contacts).map((who) => person(who)),
     groups.length && make('h2', {}, 'Groups'), ...groups.map(groupRow),
   ].filter(Boolean))];
 }

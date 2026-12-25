@@ -1,10 +1,22 @@
 // LOOKING CLOSER at a picture or a shared screen, theirs or yours. Only you see it
-// closer. There's a bar for it, or pinch, or turn the wheel; then drag to look
-// around.
+// closer. Turn the wheel, pinch, or press + and -; then drag to look around. While
+// it's closer, a small label says how much, and takes it back.
 
-import { make, icon } from './dom.js';
+import { make } from './dom.js';
 
 const MOST = 6;
+
+// + and - are for the picture under the pointer, or else the biggest. 0 is all of it
+const pictures = new Set(); // { box, by, back } for each that can be looked at
+const size = ({ box }) => box.clientWidth * box.clientHeight;
+window.addEventListener('keydown', (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey || !'+=-_0'.includes(e.key) || e.target.matches?.('input, select, textarea')) return;
+  const all = [...pictures].filter((p) => p.box.isConnected || void pictures.delete(p)).filter(size);
+  const one = all.find((p) => p.box.matches(':hover')) ?? all.sort((a, b) => size(b) - size(a))[0];
+  if (!one) return;
+  e.preventDefault();
+  if (e.key === '0') one.back(); else one.by('+='.includes(e.key) ? 1.5 : 1 / 1.5);
+});
 
 // box holds the video, which fills it. look(true) when there's one to look at.
 // flipped() says if it's shown as in a mirror
@@ -18,15 +30,8 @@ export function zoom(box, video, flipped = () => false) {
   const fingers = new Map();
   let moved = false;
 
-  const slide = make('input', {
-    type: 'range', min: 0, max: 100, value: 0, 'aria-label': 'Zoom',
-    oninput: () => to(MOST ** (slide.value / 100)),
-  });
-  const step = (name, pic, by) => make('button', { type: 'button', title: name, 'aria-label': name, onclick: () => to(near * by) }, icon(pic));
-  const less = step('Zoom out', 'less', 1 / 1.5);
-  const plus = step('Zoom in', 'plus', 1.5);
-  const bar = make('div', { className: 'zoom', hidden: true, onclick: (e) => e.stopPropagation() }, less, slide, plus);
-  box.append(bar);
+  const label = make('button', { className: 'zoom', type: 'button', title: 'Back to normal size', hidden: true, onclick: (e) => { e.stopPropagation(); back(); } });
+  box.append(label);
 
   function place() {
     const { clientWidth: w, clientHeight: h } = box;
@@ -37,10 +42,9 @@ export function zoom(box, video, flipped = () => false) {
     y = Math.min(edge(vh, h), Math.max(-edge(vh, h), y));
     video.style.transform = near === 1 ? '' : `translate(${x}px, ${y}px) scale(${near})${flipped() ? ' scaleX(-1)' : ''}`;
     box.classList.toggle('near', near > 1);
-    slide.value = (100 * Math.log(near)) / Math.log(MOST);
-    slide.setAttribute('aria-valuetext', `${near.toFixed(1)} times`);
-    less.disabled = near === 1;
-    plus.disabled = near === MOST;
+    label.hidden = near === 1;
+    label.textContent = `${near.toFixed(1).replace('.0', '')}×`;
+    label.setAttribute('aria-label', `Zoomed in ${near.toFixed(1)} times. Back to normal size`);
   }
 
   // what's at (px, py), from the middle, stays there
@@ -63,8 +67,8 @@ export function zoom(box, video, flipped = () => false) {
     to(near * Math.exp(-e.deltaY * (e.deltaMode ? 16 : 1) * (e.ctrlKey ? 0.01 : 0.002)), ...from(e.clientX, e.clientY));
   }, { passive: false });
   box.addEventListener('pointerdown', (e) => {
+    if (!fingers.size) moved = false; // a pinch isn't followed by a click
     if (!on || e.button || e.target.closest('.zoom, .grip')) return;
-    if (!fingers.size) moved = false;
     fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   });
   box.addEventListener('pointermove', (e) => {
@@ -99,6 +103,7 @@ export function zoom(box, video, flipped = () => false) {
     e.preventDefault();
   }, true);
   const back = () => { near = 1; x = y = 0; place(); };
+  const me = { box, back, by: (much) => to(near * much) };
   // another picture, as from their camera to their screen, starts from the whole of it
   video.addEventListener('resize', () => {
     const is = video.videoWidth / video.videoHeight || 0;
@@ -114,7 +119,7 @@ export function zoom(box, video, flipped = () => false) {
     const yes = want && video.videoWidth > 0;
     if (on === yes) return;
     on = yes;
-    bar.hidden = !yes;
+    if (yes) pictures.add(me); else pictures.delete(me);
     box.classList.toggle('zooms', yes);
     fingers.clear();
     moved = false;

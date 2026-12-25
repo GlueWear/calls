@@ -90,8 +90,8 @@ export function room(group) {
     strip(two ? 0 : n - 1, w - 2 * GAP, h - 2 * GAP);
     layCorner();
     for (const [id, { node }] of tiles) node.classList.toggle('big', id === big);
-    // a bar to zoom with, where there's room for one
-    for (const [id, { node, on, closer }] of tiles) closer.look(!!on && (two ? id === big : node.clientWidth >= 240 && node.clientHeight >= 130));
+    // the one in the corner is to click, not to look closer at
+    for (const [id, { on, closer }] of tiles) closer.look(!!on && (!two || id === big));
     for (const [id, { node, press, text, muted }] of tiles) {
       // with two, only what's in the corner can be made big, and yours small again
       const does = two && id === big && id !== 'me' ? '' : `. Make ${big === id ? 'smaller' : 'bigger'}`;
