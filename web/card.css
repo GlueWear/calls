@@ -1,0 +1,38 @@
+/* the card: exactly the size of the page */
+body { padding: 8px; overflow: hidden; user-select: none; }
+.home { display: flex; flex-direction: column; gap: 6px; flex: 1; min-width: 0; }
+.top { display: flex; align-items: center; gap: 6px; }
+.top input { flex: 1; min-width: 0; height: 36px; }
+.missed { flex: none; min-width: 26px; height: 26px; padding: 0 7px; border-radius: 13px; background: #c93a14; color: #fff; font-size: 13px; font-weight: 600; }
+.find { display: none; }
+.people { display: grid; gap: 2px; }
+.people button { display: flex; align-items: center; gap: 9px; min-width: 0; height: 44px; padding: 0 6px 0 4px; border-radius: 7px; text-align: left; }
+.people button:hover { background: var(--hover); }
+.people b { font-weight: 500; }
+.people small { color: var(--go); font-size: 12px; line-height: 1.2; }
+.people button > .icon { color: var(--soft); }
+.people .new { background: #c93a14; color: #fff; }
+.people p { padding: 8px 6px; font-size: 13px; }
+.low .home { flex-direction: row; align-items: center; gap: 8px; }
+.low .top { flex: 1; min-width: 120px; }
+.low .people { display: flex; gap: 6px; }
+.slim .top { flex-direction: column; }
+.slim .top input { display: none; }
+.slim .find { display: grid; width: 100%; border: 1px solid var(--line); }
+.slim .missed { width: 100%; }
+:is(.slim, .low) .people button { justify-content: center; padding: 0 3px; }
+:is(.slim, .low) .people .on .face { box-shadow: 0 0 0 2px var(--go); }
+.going { display: flex; flex-direction: column; justify-content: space-between; flex: 1; min-width: 0; }
+.going .who { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 6px 0 0; }
+.going .words { flex: none; max-width: 100%; text-align: center; }
+.going .controls { justify-content: center; }
+.control.go { width: 58px; border-color: transparent; background: #1b8a4a; color: #fff; }
+.control.go:hover:enabled { background: #1b8a4a; opacity: .88; }
+.control.on { border-color: var(--ink); background: var(--ink); color: var(--panel); }
+body.low { flex-direction: row; align-items: center; }
+.low .going { flex-direction: row; align-items: center; gap: 8px; }
+.low .going .who { flex: 1; flex-direction: row; min-width: 0; padding: 0; }
+.low .going .words { flex: 1; text-align: left; }
+.slim .words b { font-size: 12px; }
+.slim .controls { flex-direction: column; align-items: center; gap: 6px; }
+.slim .control { width: 58px; height: 34px; }

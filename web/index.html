@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Calls</title>
+<link rel="icon" href="/apps/calls/icon.svg">
+<link rel="stylesheet" href="/apps/calls/style.css">
+<!-- a Call button on people in Starscape -->
+<link rel="person" href="/apps/calls/dial/{ship}" title="Call">
+<link rel="card" href="/apps/calls/card.html">
+<script type="module" src="/apps/calls/app.js"></script>
+</head>
+<body>
+<div id="bars" aria-live="polite"></div>
+<div id="home">
+  <nav role="tablist" aria-label="Calls">
+    <button role="tab" id="tab-active" data-tab="active">Active</button>
+    <button role="tab" id="tab-recents" data-tab="recents">Recents</button>
+    <button role="tab" id="tab-contacts" data-tab="contacts">Contacts</button>
+    <button role="tab" id="tab-voicemail" data-tab="voicemail">Voicemail</button>
+    <button role="tab" id="tab-settings" data-tab="settings" aria-label="Settings" title="Settings"></button>
+  </nav>
+  <div class="search"><input id="search" type="search" placeholder="Search people or groups" aria-label="Search people or groups" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+  <main id="view" role="tabpanel"></main>
+</div>
+<div id="call" hidden></div>
+<div id="leave" hidden></div>
+</body>
+</html>
