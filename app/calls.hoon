@@ -228,8 +228,9 @@
       [%ui ~]
     ?>  =(our src):bowl
     =^  gone  state  prune:hc
+    =^  shut  state  tidy:hc
     :_  this
-    %+  weld  gone
+    %+  weld  (weld gone shut)
     =/  first=(list card)
       :~  [%give %fact ~ %json !>(show-live:hc)]
           [%give %fact ~ %json !>(show-recents:hc)]
@@ -336,6 +337,11 @@
   =/  raw
     .^(* %gx /(scot %p our.bowl)/trunk/(scot %da now.bowl)/policy/noun)
   (mole |.(;;([mode=?(%open %allow) allow=(set ship) block=(set ship)] raw)))
+::
+++  blocked
+  ^-  (set ship)
+  =/  pol  policy
+  ?~(pol ~ block.u.pol)
 ::
 ::  the JSON readers go by these names, never exposed with =, : their core
 ::  carries all of zuse, and its +ring and others would hide ours
@@ -502,6 +508,9 @@
     =.  lines  (~(del by lines) [host name])
     =^  said  state  (spread all [%off host name])
     [[(show %recents) (weld (line-changed [host name]) said)] state]
+  ::  who's blocked in Trunk has changed
+  ::
+      %tidy  tidy
   ::  what Trunk told the page. Not needed once Trunk tells us itself
   ::
       %heard           ?:(fed [~ state] (hear arg))
@@ -715,6 +724,31 @@
   =^  more  state  (line-over i.old)
   $(old t.old, cards (weld cards more))
 ::
+::  +tidy: stop what's ringing from anyone who's blocked. Trunk lets nothing
+::  more through from them, so we'd never hear that they gave up
+::
+++  tidy
+  ^-  (quip card _state)
+  =/  no  blocked
+  ?:  =(~ no)  [~ state]
+  =/  ids=(list @t)
+    %+  murn  ~(tap by live)
+    |=  [id=@t =call:calls]
+    ?:(&(=(%in dir.call) ?=(~ up.call) (~(has in no) who.call)) `id ~)
+  =/  flags=(list flag:calls)
+    %+  murn  ~(tap by lines)
+    |=  [=flag:calls =line:calls]
+    ?:(&(?=(~ up.line) (~(has in no) host.flag)) `flag ~)
+  =|  cards=(list card)
+  |-  ^-  (quip card _state)
+  ?^  ids
+    =^  more  state  (over i.ids %declined)
+    $(ids t.ids, cards (weld cards more))
+  ?~  flags  [cards state]
+  =.  lines  (~(jab by lines) i.flags |=(=line:calls line(was &)))
+  =^  more  state  (line-over i.flags)
+  $(flags t.flags, cards (weld cards more))
+::
 ::  +line-over: nobody's on it any more. If we were asked onto it by name
 ::  and never came or said no, we missed it
 ::
@@ -776,10 +810,14 @@
   ^-  (quip card _state)
   =/  on     (party title)
   =/  asked  (~(gas in *(set ship)) who)
+  =/  no     blocked
   =/  to=(list ship)
     %+  skip  ~(tap in ?.(more asked (~(gas in asked) on)))
     |=  who=ship
-    |(=(who our.bowl) (gth (~(gut by busy) who 0) ring-cap))
+    ?|  =(who our.bowl)
+        (~(has in no) who)
+        (gth (~(gut by busy) who 0) ring-cap)
+    ==
   =|  cards=(list card)
   |-  ^-  (quip card _state)
   ?~  to  [cards state]
@@ -903,16 +941,20 @@
 ::
 ::  +spread: tell the group. A ship that seems to be off isn't sent more, but
 ::  for the %off that follows an %on: when it's back it gets both, and
-::  nothing is left ringing
+::  nothing is left ringing. Nobody who's blocked is rung
 ::
 ++  spread
   |=  [all=(list ship) =notice:calls]
   ^-  (quip card _state)
   =/  most  ?:(?=(%on -.notice) ring-cap +(ring-cap))
+  =/  no    ?:(?=(%on -.notice) blocked ~)
   =/  to=(list ship)
     %+  skip  ~(tap in (~(gas in *(set ship)) all))
     |=  who=ship
-    |(=(who our.bowl) (gth (~(gut by busy) who 0) most))
+    ?|  =(who our.bowl)
+        (~(has in no) who)
+        (gth (~(gut by busy) who 0) most)
+    ==
   ::  people who were each asked all hear of it, or it'd go on ringing
   ::
   =?  to  !=('calls-' (end [3 6] name.flag.notice))  (scag spread-cap to)

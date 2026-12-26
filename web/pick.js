@@ -36,7 +36,7 @@ export function picker({ on = [], label, done }) {
   function found() {
     const exact = toShip(box.value);
     const who = people.everyone().filter((w) => w !== exact && people.matches(w, box.value));
-    return (exact ? [exact, ...who] : who).filter((w) => !not.has(w)).slice(0, 200);
+    return (exact ? [exact, ...who] : who).filter((w) => !not.has(w) && !people.blocked.has(w)).slice(0, 200);
   }
   function draw() {
     chips.replaceChildren(...chosen.map((who) => make('button', { className: 'chip', title: `Take ${nameOf(who)} off`, 'aria-label': `Take ${nameOf(who)} off`, onclick: () => toggle(who) }, face(who), nameOf(who), icon('gone'))));
@@ -47,7 +47,8 @@ export function picker({ on = [], label, done }) {
       return make('div', { className: 'row' }, make('button', { className: 'open', 'aria-pressed': String(has), 'aria-label': `${has ? 'Chosen:' : 'Choose'} ${name}`, onclick: () => toggle(who) },
         face(who), make('span', { className: 'words' }, make('b', {}, name), name !== who && make('small', {}, who)), make('span', { className: 'tick' }, has && icon('tick'))));
     }));
-    if (!all.length) list.append(make('p', { className: 'foot' }, box.value.trim() ? 'No one by that name. To add any ship, type its whole name, like ~sampel-palnet.' : 'Type a ship’s name, like ~sampel-palnet.'));
+    const no = toShip(box.value);
+    if (!all.length) list.append(make('p', { className: 'foot' }, people.blocked.has(no) ? `You blocked ${nameOf(no)}. Unblock them in Contacts first.` : box.value.trim() ? 'No one by that name. To add any ship, type its whole name, like ~sampel-palnet.' : 'Type a ship’s name, like ~sampel-palnet.'));
     go.disabled = !chosen.length;
     go.replaceChildren(icon('phone'), label(chosen.length));
   }

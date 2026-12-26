@@ -20,7 +20,7 @@ import * as tape from './record.js';
 import * as tlon from './tlon.js';
 
 const $ = (id) => document.getElementById(id);
-const { nameOf, face, groupFace } = people;
+const { nameOf, face, groupFace, blocked } = people;
 
 let live = []; // every call our ship is on, in any window
 let recents = [];
@@ -47,6 +47,7 @@ const start = (who) => {
   note = failed = null;
   voice.cancel();
   if (cur()) return say('You’re already on a call.', { bad: true });
+  if (blocked.has(who)) return blockedOne(who);
   if (find) look('');
   call.dial(who).catch((e) => say(e.message, { bad: true }));
 };
@@ -55,7 +56,7 @@ const join = async (g) => {
   voice.cancel();
   if (group.current()?.group.flag === g.flag) return;
   // one that's over isn't gone back to: the same people are called again
-  if (g.folk && !people.callIn(g)) g = people.fresh(g.members);
+  if (g.folk && !people.callIn(g)) g = people.fresh(g.members.filter((who) => !blocked.has(who)));
   if (g.folk && !g.members.length) return say('There’s nobody else to call.', { bad: true });
   if (group.current()) await group.leave();
   if (find) look('');
@@ -186,7 +187,7 @@ const groupRow = (g) => {
   return row(groupFace(g), g.title, on ? `On a call: ${on2(on.who.length)}` : others(g.members.length), callName(g), () => join(g), aboutGroup(g));
 };
 const groupsBy = (t) => people.groups.filter((g) => g.title.toLowerCase().includes(t.toLowerCase()));
-const person = (who, text = '') => row(face(who), nameOf(who), [nameOf(who) !== who && who, text].filter(Boolean).join(' · '), `Call ${nameOf(who)}`, () => start(who), aboutPerson(who));
+const person = (who, text = '') => row(face(who), nameOf(who), [nameOf(who) !== who && who, blocked.has(who) && 'Blocked', text].filter(Boolean).join(' · '), blocked.has(who) ? `${nameOf(who)} is blocked` : `Call ${nameOf(who)}`, () => start(who), aboutPerson(who));
 const empty = (title, text) => make('div', { className: 'empty' }, make('b', {}, title), make('p', {}, text));
 
 // what's typed: a ship by its whole name first, then everyone and every group like it
@@ -245,6 +246,35 @@ function turnTo(page) {
   $('view').scrollTop = 0;
   if (page.who) people.look(page.who).then(redraw);
 }
+// BLOCKING is Trunk's, so it holds for every app that calls through it. They
+// aren't told: to them it's as if you don't pick up
+const setBlocked = (who, yes) => tried(trunk({ [yes ? 'block' : 'unblock']: who }));
+function askBlock(who) {
+  const box = make('dialog', { className: 'sure', 'aria-labelledby': 'sure', onclose: () => box.remove() },
+    make('p', { id: 'sure' }, `Are you sure you want to block ${nameOf(who)}?`),
+    make('div', { className: 'does' }, push('Cancel', () => box.close()), push('Block', () => {
+      box.close();
+      // on a call with them in another window: we'd not hear them hang up
+      for (const c of live) if (c.ship === who && (c.up || c.dir === 'out')) tried(end(c));
+      setBlocked(who, true);
+    }, 'stop')));
+  document.body.append(box);
+  box.showModal();
+}
+// they can't be called: Trunk wouldn't let their answer through. So this says why
+function blockedOne(who) {
+  bars();
+  drawCall();
+  picking = null;
+  if (shown.at(-1)?.who === who) return draw();
+  turnTo({ who });
+}
+const byBlocked = () => [...blocked].sort(people.byName);
+const blockedRow = () => row(make('span', { className: 'face' }, icon('block')), 'Blocked', blocked.size === 1 ? '1 person' : `${blocked.size} people`, 'People you blocked', () => turnTo({ blocked: true, title: 'Blocked' }), icon('more'));
+function blockedView(back) {
+  return [make('div', { className: 'list about' }, back, make('h2', {}, 'Blocked'), byBlocked().map((who) => row(face(who), nameOf(who), nameOf(who) !== who && who, `Info about ${nameOf(who)}`, () => turnTo({ who }),
+    make('button', { className: 'push', 'aria-label': `Unblock ${nameOf(who)}`, onclick: () => setBlocked(who, false) }, 'Unblock')))), ...(blocked.size ? [] : [empty('Nobody is blocked', 'You can block someone from their info.')])];
+}
 function turnBack() {
   shown.pop();
   draw();
@@ -255,12 +285,16 @@ function aboutView() {
   const before = shown.at(-2);
   const back = make('button', { className: 'back', onclick: turnBack }, icon('more'), before ? before.title ?? nameOf(before.who) : 'Back');
   const call = (text, onclick) => make('button', { className: 'push go', onclick }, icon('phone'), text);
+  if (page.blocked) return blockedView(back);
   if (page.who) {
     const { status, bio } = people.about(page.who);
     const name = nameOf(page.who);
     return [make('div', { className: 'list about' }, back, make('div', { className: 'who' }, face(page.who, 'huge'),
       make('div', {}, make('h1', {}, name), name !== page.who && make('p', {}, page.who)),
-      status && make('p', { className: 'status' }, status), call('Call', () => start(page.who)), bio && make('p', { className: 'bio' }, bio)))];
+      status && make('p', { className: 'status' }, status),
+      ...(blocked.has(page.who) ? [make('p', {}, `You blocked ${name}. They can’t call you or leave you voicemail, and you can’t call them.`), make('button', { className: 'push', onclick: () => setBlocked(page.who, false) }, 'Unblock')]
+        : [call('Call', () => start(page.who)), trunkIs === 'here' && page.who !== ship.name && make('button', { className: 'push block', onclick: () => askBlock(page.who) }, icon('block'), 'Block')]),
+      bio && make('p', { className: 'bio' }, bio)))];
   }
   const g = people.groups.find((one) => one.flag === page.group.flag) ?? page.group; // as it is now
   const going = people.callIn(g)?.who ?? [];
@@ -275,17 +309,18 @@ let only = false; // just the groups
 function contactsView() {
   let first = inTlon();
   if (!people.groups.length) only = false;
-  if (only && first?.who) first = null;
-  const contacts = people.contacts.filter((who) => who !== first?.who);
+  if (first?.who && (only || blocked.has(first.who))) first = null;
+  const contacts = people.contacts.filter((who) => who !== first?.who && !blocked.has(who));
   const groups = people.groups.filter((g) => g !== first?.g);
   const several = make('div', { className: 'tops' }, make('button', { className: 'push', onclick: pickPeople }, icon('add'), 'New group call'),
     !!people.groups.length && make('button', { className: 'push', 'aria-pressed': String(only), title: only ? 'Show everyone' : 'Show only groups', onclick: () => { only = !only; draw(); document.querySelector('.tops [aria-pressed]')?.focus(); } }, icon('people'), 'Groups'));
-  if (!first && !contacts.length && !groups.length) return ready ? [make('div', { className: 'list' }, several), empty('No contacts yet', 'Your contacts and groups in Tlon, and your pals, show up here. To call any ship, type its name above.')] : [];
+  if (!first && !contacts.length && !groups.length && !blocked.size) return ready ? [make('div', { className: 'list' }, several), empty('No contacts yet', 'Your contacts and groups in Tlon, and your pals, show up here. To call any ship, type its name above.')] : [];
   return [make('div', { className: 'list' }, [
     several,
     ...first ? [make('h2', {}, 'Open in Tlon'), first.who ? person(first.who) : groupRow(first.g)] : [],
     !only && contacts.length && make('h2', {}, 'Contacts'), ...(only ? [] : contacts).map((who) => person(who)),
     groups.length && make('h2', {}, 'Groups'), ...groups.map(groupRow),
+    !only && !!blocked.size && make('div', { className: 'last' }, blockedRow()),
   ].filter(Boolean))];
 }
 
@@ -685,7 +720,7 @@ const drawPeople = steady(() => {
       ] : []));
     }),
     absent.length && make('h2', {}, 'Not on the call'),
-    ...absent.map((who) => one(face(who), nameOf(who), '', mine && act(`Call ${nameOf(who)} again`, 'phone', false, (e) => { e.currentTarget.disabled = true; tried(group.add([who])); }))),
+    ...absent.map((who) => one(face(who), nameOf(who), blocked.has(who) && 'Blocked', mine && !blocked.has(who) && act(`Call ${nameOf(who)} again`, 'phone', false, (e) => { e.currentTarget.disabled = true; tried(group.add([who])); }))),
     c.group.folk && c.group.host !== ship.name && make('p', { className: 'foot' }, `${nameOf(c.group.host)} started this call and can add people.`),
     c.runs && away.length && make('h2', {}, 'Kept muted, not on the call'),
     ...(c.runs ? away.map((who) => one(face(who), nameOf(who), '', speak({ ship: who }, nameOf(who)))) : []),
@@ -847,10 +882,21 @@ async function getServer() {
   if (tab === 'settings') redraw();
 }
 
+// Trunk forgets the lines on a ship when it's blocked. Once it isn't, its groups'
+// lines are asked for again, or we'd not hear of calls there
+function policy(now) {
+  const was = [...blocked];
+  people.block(now);
+  for (const who of was) if (!blocked.has(who)) for (const g of people.groups) if (g.host === who) trunk({ 'peek-room': { host: who, name: g.slug } }).catch(() => {});
+  listed();
+}
+const listed = () => { if (tab !== 'settings' || shown.length || find.trim()) redraw(); };
+
 async function withTrunk() {
   bars();
   await ship.watch('trunk', '/calls', (msg) => {
     if (msg.recv) call.hear(msg.recv);
+    if (msg.policy) policy(msg.policy);
     group.hear(msg);
     pass(msg);
   }, () => say('Trunk won’t let Calls hear about calls. Update Trunk, then reload.', { bad: true }));
@@ -858,6 +904,7 @@ async function withTrunk() {
   // change after this
   const [ours, others] = await Promise.all([ship.scry('trunk', '/rooms'), ship.scry('trunk', '/lines')]).catch(() => [[], []]);
   for (const { host = ship.name, name } of [...ours ?? [], ...others ?? []].slice(0, 40)) trunk({ 'who-is-on': { host, name } }).catch(() => {});
+  people.askBlocked().then(listed); // it may have changed before we were listening
   serverIs = await server.status().catch((e) => ({ state: 'checking', text: e.message }));
   if (serverIs.state === 'none' || (serverIs.state === 'partial' && serverIs.ours)) getServer();
   else if (tab === 'settings') redraw();

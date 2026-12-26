@@ -188,6 +188,7 @@ const TOLD = ['ring', 'offer', 'reject', 'hangup'];
 let lastOn = '';
 export function pass(msg) {
   if (!passing) return;
+  if (msg.policy) return void calls({ tidy: null }).catch(() => {}); // who's blocked: they may be ringing
   if (msg['on-line']) { // the same news again isn't news
     const said = JSON.stringify(msg);
     if (said === lastOn) return;

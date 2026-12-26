@@ -57,7 +57,7 @@ const rows = make('div', { className: 'people' });
 const home = make('div', { className: 'home' }, make('div', { className: 'top' }, box, count,
   make('button', { className: 'plain find', title: 'Search or dial', 'aria-label': 'Search or dial', onclick: () => want({ dial: true }) }, icon('phone'))), rows);
 
-const person = (who) => ({ key: who, name: nameOf(who), says: `Call ${nameOf(who)}`, face: () => face(who), go: () => dial({ call: who }) });
+const person = (who) => ({ key: who, name: nameOf(who), ...(people.blocked.has(who) ? { small: 'Blocked', says: `${nameOf(who)} is blocked` } : { says: `Call ${nameOf(who)}` }), face: () => face(who), go: () => dial({ call: who }) });
 const messages = () => ({
   key: 'voicemail', name: 'Voicemail', small: `${voicemail} new`, says: `${voicemail} new voicemail${voicemail === 1 ? '' : 's'}. Open Voicemail`,
   pic: 'more', face: () => make('span', { className: 'face new' }, icon('tape')), go: () => want({ voicemail: true }),
@@ -82,7 +82,7 @@ function found() {
   if (!t) {
     const all = [...(voicemail ? [messages()] : []), ...people.lines.filter((l) => l.who.length).map((l) => party(people.groupOf(l))),
       ...recents.map((r) => (r.group ? party(people.groupOf(r.group)) : person(r.ship)))];
-    if (ready && !recents.length) all.push(...people.contacts.map(person), ...people.groups.map(party));
+    if (ready && !recents.length) all.push(...people.contacts.filter((who) => !people.blocked.has(who)).map(person), ...people.groups.map(party));
     return all.filter((one, i) => all.findIndex((other) => other.key === one.key) === i);
   }
   const exact = toShip(t);
@@ -138,4 +138,4 @@ await ship.watch('calls', '/ui', (msg) => {
 });
 people.load().then(draw);
 // while the card is here, calls from people who don't have Calls show too
-ship.watch('trunk', '/calls', pass, () => {}).catch(() => {});
+ship.watch('trunk', '/calls', (msg) => { if (msg.policy) { people.block(msg.policy); draw(); } pass(msg); }, () => {}).catch(() => {});

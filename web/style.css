@@ -118,6 +118,13 @@ h2 { padding: 12px 8px 4px; font-size: 13px; font-weight: 600; color: var(--soft
 @media (max-height: 480px) { .about .who { gap: 8px; padding: 0 20px 12px; } .about .who .face { width: 56px; height: 56px; border-radius: 10px; font-size: 22px; } }
 .empty { padding: 56px 20px; text-align: center; }
 .empty p { max-width: 36ch; margin: 4px auto 0; }
+.about .block { color: var(--alert); }
+.about .row .push { min-width: 0; }
+.last { margin-top: 14px; padding-top: 8px; border-top: 1px solid var(--line); }
+.sure { width: min(340px, calc(100vw - 32px)); padding: 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--ink); }
+.sure::backdrop { background: rgb(12 17 19 / .5); }
+.sure p { color: var(--ink); font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+.sure .does { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 .foot { padding: 14px 8px; }
 .settings h2 { padding: 0 0 8px; font-size: 14px; color: var(--ink); }
 .settings section { padding: 8px; }

@@ -7,6 +7,7 @@ const known = new Map(); // ~ship -> { name, picture, status, bio }
 export const contacts = []; // ~ships
 // { flag, host, slug, title, picture, members: [~ship], admins: [~ship] }
 export const groups = [];
+export const blocked = new Set(); // ~ships that may not call you. Trunk keeps this
 export const clubs = new Map(); // Tlon's DMs with several people: id -> [~ship]
 export const lines = []; // group calls going on: { host, name, title, who, at, up }
 
@@ -25,11 +26,19 @@ export async function look(who) {
   Object.assign(known.get(who), { status: c.status?.value?.trim() ?? '', bio: c.bio?.value?.trim() ?? '' });
 }
 
+export const block = (policy) => { // as Trunk says it is
+  if (!Array.isArray(policy?.block)) return;
+  blocked.clear();
+  for (const who of policy.block) blocked.add(who);
+};
+export const askBlocked = () => ship.scry('trunk', '/policy').then(block, () => {});
+
 export async function load() {
-  const [all, book, light, pals, dms] = await Promise.all([
-    ship.scry('contacts', '/all'), ship.scry('contacts', '/v1/book'), ship.scry('groups', '/v2/light/groups'), ship.scry('pals', '/json'), ship.scry('chat', '/clubs'),
+  const [all, book, light, pals, dms, policy] = await Promise.all([
+    ship.scry('contacts', '/all'), ship.scry('contacts', '/v1/book'), ship.scry('groups', '/v2/light/groups'), ship.scry('pals', '/json'), ship.scry('chat', '/clubs'), ship.scry('trunk', '/policy'),
   ].map((p) => p.catch(() => null)));
   for (const [who, c] of Object.entries(all ?? {})) if (c) learn(who, c.nickname, c.avatar, c.status, c.bio);
+  block(policy);
   if (book) contacts.length = 0; // what couldn't be had stays as it was
   for (const [who, entry] of Object.entries(book ?? {})) {
     if (!who.startsWith('~')) continue; // a card with no ship: nobody to call
@@ -103,10 +112,10 @@ export const groupOf = (line) => (isFolk(line.name) && listed(line.title).length
   ?? { flag: `${line.host}/${line.name}`, host: line.host, slug: line.name, title: line.title || line.name, picture: '', members: [], admins: [line.host] };
 
 export const nameOf = (who) => known.get(who)?.name || who;
-const byName = (a, b) => nameOf(a).replace('~', '').localeCompare(nameOf(b).replace('~', ''));
+export const byName = (a, b) => nameOf(a).replace('~', '').localeCompare(nameOf(b).replace('~', ''));
 
 // everyone we could suggest: contacts, then the people in your groups
-export const everyone = () => [...new Set([...contacts, ...groups.flatMap((g) => g.members)])];
+export const everyone = () => [...new Set([...contacts, ...groups.flatMap((g) => g.members), ...blocked])];
 export const matches = (who, text) => {
   const t = text.trim().toLowerCase();
   return who.replace('~', '').startsWith(t.replace('~', '')) || nameOf(who).toLowerCase().includes(t);

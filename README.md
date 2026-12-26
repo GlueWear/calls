@@ -8,6 +8,8 @@ Voice, video and screen sharing with anyone on Urbit.
   behind you, and record.
 - Leave a voicemail for someone who doesn't answer. The sound stays on your
   own ship until they play it.
+- Block someone from their info. The block is Trunk's, so it holds in every
+  app that calls through Trunk.
 - In [Starscape](https://github.com/GlueWear/starscape), calls show as active
   notifications and Calls has a card on the desktop. If Tlon is open there,
   whoever you're chatting with is on top of your contacts.
