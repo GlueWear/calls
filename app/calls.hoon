@@ -8,25 +8,31 @@
 ::    - It tells %starscape what's going on, as active notifications.
 ::    - It gets this ship a call server from the broker, once.
 ::    - On the broker alone, it hands those out.
+::    - It makes those the owner adds in %pals contacts in Tlon.
 ::
 ::    HOW IT HEARS ABOUT A CALL. From whichever of these comes first; a call
 ::    has one id everywhere, so hearing twice changes nothing.
 ::
-::    1. %trunk's call events, on +feed. Trunk doesn't send these to agents
-::       yet (github.com/gwbtc/trunk/issues/25). It takes the subscription
-::       today and says nothing on it.
+::    1. %trunk's call events, on +events, from wire 20 on. The owner
+::       switches these on for us in Trunk. They're all it takes for a call
+::       from any app to ring here with no page open. How to connect isn't
+::       in them: Trunk keeps that for the owner's own pages.
 ::    2. The caller's own %calls, which says so at once, and then sends a
 ::       copy of its offer.
-::    3. Our page, if it's loaded, passing on what Trunk told it.
+::    3. Our page, if it's loaded, passing on what Trunk told it. From wire
+::       21 on, a page that opens while it rings is told of the ring and
+::       its offer again, so it can still be answered.
 ::
-::    NOTHING HERE RUNS ON A TIMER. No heartbeats and no polling: it all
-::    happens because a person or another ship did something.
+::    No heartbeats, no polling, and nothing that repeats: it all happens
+::    because a person or another ship did something. The one clock is set
+::    when someone rings us, for that call alone, as a ship that drops off
+::    never says that it gave up. See +expire.
 ::
 /-  calls
 /+  default-agent, server
 |%
 +$  card  card:agent:gall
-+$  versioned-state  $%(state-0 state-1 state-2 state-3)
++$  versioned-state  $%(state-0 state-1 state-2 state-3 state-4 state-5)
 ::  live: calls going on now, by id
 ::  unseen: the ones missed since the person last looked at their recents
 ::  lines: group calls going on now, whether we're on them or not
@@ -34,13 +40,54 @@
 ::  wants: the pages waiting to play one, as Eyre request ids
 ::  busy: pokes to a ship that it hasn't answered yet. One that's offline or
 ::    hasn't got %calls never does, so we stop at a few rather than pile up
-::  fed: whether Trunk has ever told us of a call itself, on +feed
+::  access: whether the owner lets us have Trunk's call events. ~ until Trunk
+::    says, and with one too old to
+::  palled: those the owner has added in %pals, as we last heard. Each is made
+::    a contact in Tlon when they're new here, and not again after that
 ::  ask: our request to the broker, until it answers
 ::  waiting: the pages waiting for that answer, as Eyre request ids
 ::
 ::  Only the broker uses these:
 ::  key: opens the gateway. Never leaves this state but in the request to it
 ::  asks: requests the gateway hasn't answered, one for each ship
+::
++$  state-5
+  $:  %5
+      live=(map @t call:calls)
+      recents=(list recent:calls)
+      unseen=(set @t)
+      lines=(map flag:calls line:calls)
+      sent=(list sent:calls)
+      inbox=(list left:calls)
+      wants=(map [ship @t] (set @ta))
+      busy=(map ship @ud)
+      access=(unit ?)
+      palled=(set ship)
+      ask=(unit [id=@uv at=@da])
+      waiting=(set @ta)
+      key=@t
+      asks=(map ship [id=@uv at=@da])
+  ==
+::  state-4: before .palled
+::
++$  state-4
+  $:  %4
+      live=(map @t call:calls)
+      recents=(list recent:calls)
+      unseen=(set @t)
+      lines=(map flag:calls line:calls)
+      sent=(list sent:calls)
+      inbox=(list left:calls)
+      wants=(map [ship @t] (set @ta))
+      busy=(map ship @ud)
+      access=(unit ?)
+      ask=(unit [id=@uv at=@da])
+      waiting=(set @ta)
+      key=@t
+      asks=(map ship [id=@uv at=@da])
+  ==
+::
+::  state-3: before Trunk's call events. fed: whether it had told us of a call
 ::
 +$  state-3
   $:  %3
@@ -103,7 +150,18 @@
 ::
 ++  broker       ~nolset
 ++  gateway      'http://127.0.0.1:8901/v1/provision'
-++  feed         /app/calls/calls
+++  events       /events/calls
+::  the first Trunk that has them
+::
+++  events-wire  20
+::  how long a call rings that can't be answered, as we never got how to
+::  connect. Trunk keeps that for a minute, for a page that opens late
+::
+++  ring-short   ~s90
+::  ...and one that can. Whoever's calling may wait as long as they like, but
+::  past this it's likely that their ship dropped off
+::
+++  ring-long    ~m10
 ++  recents-cap  200
 ++  id-cap       64
 ++  sdp-cap      65.536
@@ -134,7 +192,7 @@
 ::
 ::  no +dbug here: it prints the state, and the broker's has a key in it
 ::
-=|  state-3
+=|  state-5
 =*  state  -
 ^-  agent:gall
 =<
@@ -145,7 +203,8 @@
 ::
 ++  on-init
   ^-  (quip card _this)
-  [~[bind:hc listen:hc] this(fed |)]
+  =^  pals  state  befriend:hc
+  [[bind:hc (weld listen:hc pals)] this]
 ::
 ++  on-save  !>(state)
 ++  on-load
@@ -156,18 +215,37 @@
     |=  r=recent-1:calls
     ^-  recent:calls
     [id.r who.r dir.r at.r how.r lasted.r ~]
-  =/  old=state-3
+  ::  those ringing from before there was a clock on them
+  ::
+  =/  late=(list card)
+    ?:  ?=(?(%4 %5) -.was)  ~
+    %+  murn  ~(tap by live.was)
+    |=  [id=@t =call:calls]
+    ?.(&(=(%in dir.call) ?=(~ up.call)) ~ `(clock:hc id (add at.call ring-short)))
+  =/  mid=$>(?(%3 %4 %5) versioned-state)
     ?-  -.was
+      %5  was
+      %4  was
       %3  was
       %2  [%3 live.was recents.was unseen.was lines.was ~ ~ ~ |5.was]
       %1  [%3 live.was (turn recents.was new) unseen.was ~ ~ ~ ~ |4.was]
       %0  [%3 live.was (turn recents.was new) ~ ~ ~ ~ ~ |3.was]
     ==
+  =/  four=$>(?(%4 %5) versioned-state)
+    ?:  ?=(?(%4 %5) -.mid)  mid
+    :*  %4  live.mid  recents.mid  unseen.mid  lines.mid  sent.mid  inbox.mid
+        wants.mid  busy.mid  ~  ask.mid  waiting.mid  key.mid  asks.mid
+    ==
+  =/  old=state-5
+    ?:  ?=(%5 -.four)  four
+    :*  %5  live.four  recents.four  unseen.four  lines.four  sent.four  inbox.four
+        wants.four  busy.four  access.four  ~  ask.four  waiting.four  key.four  asks.four
+    ==
   ::  a page waiting for an answer doesn't outlast a reload
   ::
-  :_  this(state old(waiting ~, wants ~))
-  ?:  listening:hc  ~[bind:hc]
-  ~[bind:hc listen:hc]
+  =.  state  old(waiting ~, wants ~)
+  =^  pals  state  befriend:hc
+  [[bind:hc :(weld listen:hc late pals)] this]
 ::
 ++  on-poke
   |=  [=mark =vase]
@@ -229,15 +307,21 @@
     ?>  =(our src):bowl
     =^  gone  state  prune:hc
     =^  shut  state  tidy:hc
+    =^  pals  state  befriend:hc
     :_  this
-    %+  weld  (weld gone shut)
-    =/  first=(list card)
+    ;:  weld  gone  shut
+      ^-  (list card)
       :~  [%give %fact ~ %json !>(show-live:hc)]
           [%give %fact ~ %json !>(show-recents:hc)]
           [%give %fact ~ %json !>(show-lines:hc)]
           [%give %fact ~ %json !>(show-voices:hc)]
+          [%give %fact ~ %json !>(show-access:hc)]
       ==
-    ?:(listening:hc first [listen:hc first])
+    ::  Trunk may have been updated since, or have had no room for us. And
+    ::  Pals or Tlon may be new here
+    ::
+      (weld listen:hc pals)
+    ==
   ==
 ::
 ::  a page gave up waiting, for the broker or for a voicemail to play
@@ -265,15 +349,48 @@
   |=  [=wire =sign:agent:gall]
   ^-  (quip card _this)
   ?+    wire  (on-agent:def wire sign)
-      [%feed ~]
-    ?+    -.sign  `this
-        %kick  [~[listen:hc] this]
+      [%events ~]
+    ?-    -.sign
+        %poke-ack  `this
+    ::  one too old, or with no room for another app. We ask again when a
+    ::  page opens
+    ::
+        %watch-ack
+      ?~  p.sign  `this
+      =.  access  ~
+      [~[(show:hc %access)] this]
+    ::  the owner took us off Trunk's list, or Trunk itself went. Asking again
+    ::  only puts us back on the list, switched off
+    ::
+        %kick
+      =.  access  ~
+      [~[(show:hc %access) ask-events:hc] this]
     ::
         %fact
       ?.  =(%json p.cage.sign)  `this
-      =^  cards  state  (hear:hc !<(json q.cage.sign))
-      [cards this(fed &)]
+      =^  cards  state  (heard-event:hc !<(json q.cage.sign))
+      [cards this]
     ==
+  ::  whoever the owner adds in %pals. If it goes, we ask again when a page
+  ::  opens
+  ::
+      [%pals ~]
+    ?+    -.sign  `this
+        %kick
+      =^  cards  state  befriend:hc
+      [cards this]
+    ::
+        %fact
+      ?.  =(%pals-effect p.cage.sign)  `this
+      =^  cards  state  (heard-pal:hc q.q.cage.sign)
+      [cards this]
+    ==
+  ::  they may have been made a contact meanwhile. That's all we wanted
+  ::
+      [%contact @ ~]  `this
+  ::  where we listened until 0.12.0
+  ::
+      [%feed ~]  `this
   ::
       [%peer @ ~]
     ?.  ?=(%poke-ack -.sign)  `this
@@ -306,6 +423,11 @@
     ?:  ?=(%progress -.res)  `this
     =^  cards  state  (from-gateway:hc (slav %p i.t.wire) res)
     [cards this]
+  ::
+      [%ring @ ~]
+    ?.  ?=([%behn %wake *] sign-arvo)  `this
+    =^  cards  state  (expire:hc (slav %t i.t.wire))
+    [cards this]
   ==
 ::
 ++  on-fail   on-fail:def
@@ -316,14 +438,69 @@
   ^-  card
   [%pass /eyre/connect %arvo %e %connect [~ /apps/calls] dap.bowl]
 ::
-::  +listen: ask Trunk for its call events. If Trunk isn't installed, Gall
-::  holds this until it is.
+::  +listen: ask Trunk for its call events, if we haven't and it has them. If
+::  Trunk isn't installed, Gall holds this until it is.
 ::
 ++  listen
-  ^-  card
-  [%pass /feed %agent [our.bowl %trunk] %watch-as %json feed]
+  ^-  (list card)
+  =/  old=(list card)
+    ?.  (~(has by wex.bowl) [/feed our.bowl %trunk])  ~
+    [%pass /feed %agent [our.bowl %trunk] %leave ~]~
+  ?:  (~(has by wex.bowl) [/events our.bowl %trunk])  old
+  ?:  &((runs %trunk) (lth trunk-wire events-wire))  old
+  (snoc old ask-events)
 ::
-++  listening  (~(has by wex.bowl) [/feed our.bowl %trunk])
+++  ask-events
+  ^-  card
+  [%pass /events %agent [our.bowl %trunk] %watch events]
+::
+::  +befriend: whoever the owner has added in %pals is a contact in Tlon too.
+::  Those we haven't seen before are made one, and we ask to hear of any more.
+::  Once only: someone taken out of the contacts isn't put back while they
+::  stay a pal. Those who only added the owner aren't, as anyone can do that
+::
+++  befriend
+  ^-  (quip card _state)
+  ?.  &((runs %pals) (runs %contacts))  [~ state]
+  =/  all
+    .^((set ship) %gx /(scot %p our.bowl)/pals/(scot %da now.bowl)/targets/noun)
+  =/  cards  (to-contacts ~(tap in (~(dif in all) palled)))
+  =.  palled  all
+  :_  state
+  ?:  (~(has by wex.bowl) [/pals our.bowl %pals])  cards
+  (snoc cards [%pass /pals %agent [our.bowl %pals] %watch /targets])
+::
+::  +heard-pal: the owner added someone in %pals, or took them off. When we
+::  first ask, it says this of everyone they have
+::
+++  heard-pal
+  |=  raw=*
+  ^-  (quip card _state)
+  =/  got  (mole |.(;;([?(%meet %part) who=ship] raw)))
+  ?~  got  [~ state]
+  ?:  ?=(%part -.u.got)
+    [~ state(palled (~(del in palled) who.u.got))]
+  ?:  |((~(has in palled) who.u.got) !(runs %contacts))  [~ state]
+  [(to-contacts ~[who.u.got]) state(palled (~(put in palled) who.u.got))]
+::
+++  to-contacts
+  |=  who=(list ship)
+  ^-  (list card)
+  %+  murn  who
+  |=  one=ship
+  ^-  (unit card)
+  ?:  =(our.bowl one)  ~
+  ?:  .^(? %gu /(scot %p our.bowl)/contacts/(scot %da now.bowl)/v1/book/(scot %p one))  ~
+  =/  =cage  [%contact-action-1 !>([%page one ~])]
+  `[%pass /contact/(scot %p one) %agent [our.bowl %contacts] %poke cage]
+::
+::  +trunk-wire: how new Trunk is, by its own count. It has to be running: a
+::  scry with no answer is a crash that nothing here can catch
+::
+++  trunk-wire
+  ^-  @ud
+  =/  got  .^(json %gx /(scot %p our.bowl)/trunk/(scot %da now.bowl)/version/json)
+  (fall ((ot:ds ~[wire+ni:ds]) got) 0)
 ::
 ++  runs
   |=  app=term
@@ -511,9 +688,18 @@
   ::  who's blocked in Trunk has changed
   ::
       %tidy  tidy
-  ::  what Trunk told the page. Not needed once Trunk tells us itself
+  ::  what Trunk told the page. Once Trunk tells us itself, only signals from
+  ::  whoever's calling: it never sends us how to connect, and the rest of
+  ::  those have an id, so twice is once. Who's on a line has none, and the
+  ::  page's copy could be older than what we have
   ::
-      %heard           ?:(fed [~ state] (hear arg))
+      %heard
+    ?:  ?&  =([~ &] access)
+            !&(?=([%o *] arg) (~(has by p.arg) 'recv'))
+        ==
+      [~ state]
+    (hear arg)
+  ::
       %clear-recents
     =.  recents  ~
     =.  unseen   ~
@@ -547,6 +733,18 @@
 ++  good  |=(id=@t &(!=('' id) (lte (met 3 id) id-cap)))
 ::
 ::  WHAT TRUNK SAYS
+::
+::  +heard-event: on its feed for apps. Whether we may have it comes first, and
+::  again whenever the owner changes that
+::
+++  heard-event
+  |=  jon=json
+  ^-  (quip card _state)
+  =/  may  ((ot:ds ~[access+(ot:ds ~[allowed+bo:ds])]) jon)
+  ?~  may  (hear jon)
+  ?:  =(access may)  [~ state]
+  =.  access  may
+  [~[(show %access)] state]
 ::
 ::  +hear: one of its updates, as JSON. Anything we don't use or can't read
 ::  is let go: a crash here would close the subscription.
@@ -643,7 +841,27 @@
     $(before t.before, out (weld out more))
   ?:  (gte ~(wyt by live) live-cap)  [cards state]
   =.  live  (~(put by live) id [who %in now.bowl ~ offer])
-  [(weld cards (changed id)) state]
+  [:(weld cards (changed id) ~[(clock id (add now.bowl ring-short))]) state]
+::
+::  +clock: look at a call that's ringing us at this time, once
+::
+++  clock
+  |=  [id=@t at=@da]
+  ^-  card
+  [%pass /ring/(scot %t id) %arvo %b %wait at]
+::
+::  +expire: stop one that's still ringing and has been for too long: whoever
+::  it was is gone, or it can't be answered any more. One that can be is
+::  looked at once more, later. Any other is over or answered already
+::
+++  expire
+  |=  id=@t
+  ^-  (quip card _state)
+  =/  had  (~(get by live) id)
+  ?.  &(?=(^ had) =(%in dir.u.had) ?=(~ up.u.had))  [~ state]
+  =/  due  (add at.u.had ?~(offer.u.had ring-short ring-long))
+  ?:  (gte now.bowl due)  (over id %missed)
+  [~[(clock id due)] state]
 ::
 ::  +over: a call ended. One that was answered was talked on, however it
 ::  came to an end
@@ -897,9 +1115,30 @@
   ::
   =/  one  (among name.flag u.title)
   =/  own  =(our.bowl host.flag)
-  ?:  &(one !own !(may-ring host.flag))  [~ state]
+  ?:  &(!own !(may-ring host.flag) |(one !(in-group flag)))  [~ state]
   =.  lines  (~(put by lines) flag [u.title who now.bowl ~ &(one own) | ~])
   [(line-changed flag) state]
+::
+::  +in-group: whether a line is for a Tlon group we're in. Any ship can have
+::  Trunk tell us of a line, and say who's on it, so with calls only from
+::  those the owner allows, a line has to be from one of them or for a group.
+::  Another member can stand in for a group's host. That line is on their own
+::  ship, and its name is the group's, then --, then the host without the ~
+::
+++  in-group
+  |=  =flag:calls
+  ^-  ?
+  ?.  (runs %groups)  |
+  =/  has
+    |=  [who=ship name=@t]
+    .^(? %gu /(scot %p our.bowl)/groups/(scot %da now.bowl)/groups/(scot %p who)/[name])
+  ?:  (has flag)  &
+  =/  all=tape  (trip name.flag)
+  %+  lien  (fand "--" all)
+  |=  at=@ud
+  =/  who  (slaw %p (crip ['~' (slag (add 2 at) all)]))
+  ?~  who  |
+  (has u.who (crip (scag at all)))
 ::
 ::  +heard-group: another member's %calls, about a call in a group. Only
 ::  for a line Trunk knows, so a stranger can't make one up
@@ -917,8 +1156,9 @@
     ?~  title  [~ state]
     =.  u.title  (known-as flag u.title (sy src.bowl ~))
     ?:  ?&  ?=(~ had)
-            (among name.flag u.title)
-            |(=(our.bowl host.flag) !(may-ring host.flag))
+            ?:  (among name.flag u.title)
+              |(=(our.bowl host.flag) !(may-ring host.flag))
+            &(!=(our.bowl host.flag) !(may-ring host.flag) !(in-group flag))
         ==
       [~ state]
     =/  new=line:calls
@@ -1374,10 +1614,11 @@
       ['link' s+'/apps/calls']
       ['ring' b+&(=(%in dir.had) ?=(~ up.had))]
       ['since' (time:enjs:format (fall up.had at.had))]
-      ::  the longest it takes, a day. We say when it's over, so this only
-      ::  matters if we never can
+      ::  the longest it takes: a day, or as long as it may ring. We say when
+      ::  it's over, so this only matters if we never can
       ::
-      ['minutes' (numb:enjs:format 1.440)]
+      :-  'minutes'
+      (numb:enjs:format ?:(&(=(%in dir.had) ?=(~ up.had)) +((div ring-long ~m1)) 1.440))
   ==
 ::
 ++  named
@@ -1414,7 +1655,7 @@
 ::  FOR THE PAGE
 ::
 ++  show
-  |=  what=?(%live %recents %lines %voices)
+  |=  what=?(%live %recents %lines %voices %access)
   ^-  card
   :^  %give  %fact  ~[/ui]
   :-  %json
@@ -1424,7 +1665,14 @@
     %recents  show-recents
     %lines    show-lines
     %voices   show-voices
+    %access   show-access
   ==
+::
+::  +show-access: true or false as the owner has it, null if Trunk hasn't said
+::
+++  show-access
+  ^-  json
+  (frond:enjs:format 'access' ?~(access ~ b+u.access))
 ::
 ++  show-live
   ^-  json

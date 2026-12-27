@@ -8,6 +8,10 @@ Voice, video and screen sharing with anyone on Urbit.
   behind you, and record.
 - Leave a voicemail for someone who doesn't answer. The sound stays on your
   own ship until they play it.
+- Add people to your Tlon contacts, add them as a pal, and give them your own
+  nickname or photo. Whoever you add in Pals becomes a contact in Tlon too, and
+  an arrow by a name shows who added whom. Photos go in your ship's own S3
+  storage.
 - Block someone from their info. The block is Trunk's, so it holds in every
   app that calls through Trunk.
 - In [Starscape](https://github.com/GlueWear/starscape), calls show as active
@@ -34,7 +38,13 @@ goes straight between the two of you where it can. A group call goes through the
 call server of the ship that hosts it.
 
 The agent is there for when the page isn't open. It hears of calls from other
-ships, keeps recent calls and voicemail, and tells Starscape. It uses no timers.
+ships, keeps recent calls and voicemail, and tells Starscape. If your Trunk can tell
+other apps about calls, you can allow that for Calls in Trunk, and then calls from
+any app that uses Trunk ring here with no page open.
+
+The agent doesn't poll and has no repeating timers. Its one clock is set when
+someone rings you, for that call alone, in case their ship drops off before it can
+say that it gave up.
 
 Each ship gets its own keys for the call server. They go from `~nolset` to your
 Trunk, and Calls doesn't keep them.

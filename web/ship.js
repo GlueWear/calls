@@ -15,6 +15,7 @@ class Ship {
   #queue = []; // what goes in the next one: { act, done, fail }
   #lost = 0; // how many times in a row we couldn't get back on
   onlost = () => {}; // (true) when we're cut off, (false) when we're back
+  onback = () => {}; // we're listening again, and may have missed something
 
   async start() {
     this.name = (await (await fetch('/~/name')).text()).trim();
@@ -94,7 +95,7 @@ class Ship {
       this.#seen = this.#said = 0;
       const subs = [...this.#subs.values()];
       this.#subs.clear();
-      Promise.all(subs.map((s) => this.watch(s.app, s.path, s.on, s.off))).catch(() => this.#again());
+      Promise.all(subs.map((s) => this.watch(s.app, s.path, s.on, s.off))).then(() => this.onback(), () => this.#again());
     };
     if (tries) this.onlost(true);
     if (tries < 5) return setTimeout(retry, 1000 * 2 ** tries);
@@ -180,8 +181,10 @@ export async function decline({ id, ship: who }) {
 // Don't ring for this group call. It can still be joined
 export const hush = ({ host, name, title }) => calls({ hush: { host, name, title } });
 
-// Pass on to our agent what Trunk told this page, for as long as Trunk doesn't
-// tell it itself. One page in this browser does it, not every one that's open.
+// Pass on to our agent what Trunk told this page. Trunk never tells it how to
+// connect, and tells it the rest only if the owner has said so in Trunk. The agent
+// leaves what it knows already. One page in this browser does it, not every one
+// that's open.
 let passing = !navigator.locks;
 navigator.locks?.request('calls.passing', () => new Promise(() => { passing = true; })).catch(() => { passing = true; });
 const TOLD = ['ring', 'offer', 'reject', 'hangup'];

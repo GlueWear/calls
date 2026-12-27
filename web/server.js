@@ -7,13 +7,15 @@ export const BROKER = '~nolset';
 // all anyone's told when a call can't get to its server
 export const DOWN = 'The call server may be down, or not set in Trunk.';
 
-export const hasTrunk = async () => !!(await ship.scry('trunk', '/version').catch(() => null))?.wire;
+// how new Trunk is, by its own count. 0 without it
+export const trunkWire = async () => (await ship.scry('trunk', '/version').catch(() => null))?.wire ?? 0;
+export const EVENTS = 20; // the first that can tell our agent of calls, with no page open
 
 // Install it, then hear from the ship when its apps change
 export async function installTrunk(ready) {
   let over = false;
   const look = async () => {
-    if (over || !(await hasTrunk())) return;
+    if (over || !(await trunkWire())) return;
     over = true;
     ready();
   };

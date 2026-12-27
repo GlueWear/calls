@@ -42,6 +42,7 @@ small { font-size: 13px; }
 
 .push { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 34px; padding: 0 13px; border: 1px solid var(--line); border-radius: 5px; white-space: nowrap; }
 .push:hover:enabled { background: var(--hover); }
+a.push { text-decoration: none; }
 .push.strong { border-color: var(--ink); background: var(--ink); color: var(--panel); font-weight: 600; }
 .push.go, .push.stop { border-color: transparent; color: #fff; font-weight: 600; }
 .push.go { background: #1b8a4a; }
@@ -109,7 +110,35 @@ h2 { padding: 12px 8px 4px; font-size: 13px; font-weight: 600; color: var(--soft
 @media (hover: none) { .row .faint { opacity: 1; } }
 .back { display: flex; align-items: center; gap: 6px; padding: 8px; font-weight: 600; }
 .back .icon { transform: rotate(180deg); }
+/* how you stand with them in Pals */
+.named { display: flex; align-items: center; gap: 6px; }
+.named > :first-child { overflow: hidden; text-overflow: ellipsis; }
+.bond { color: var(--soft); }
+.bond.both { color: var(--go); }
+.named .bond { display: grid; flex: none; }
+.named svg { width: 16px; height: 16px; stroke-width: 2; }
+.row.new .named { display: inline-flex; max-width: calc(100% - 16px); vertical-align: bottom; }
 /* about someone, or a group */
+.title { display: flex; align-items: center; justify-content: center; }
+.title .plain { flex: none; }
+/* what you can do about them: one row, however many there are */
+.acts { display: flex; justify-content: center; width: min(344px, 100%); margin-top: 6px; }
+.act { display: grid; flex: 1 1 0; justify-items: center; align-content: start; gap: 7px; max-width: 86px; min-width: 0; font-size: 13px; line-height: 1.25; }
+.act i { display: grid; place-items: center; width: 54px; height: 54px; border: 1px solid var(--line); border-radius: 50%; }
+.act svg { width: 24px; height: 24px; }
+.act:hover i { background: var(--hover); }
+.act.call i, .act.call:hover i { border-color: transparent; background: #1b8a4a; color: #fff; }
+.act.call:hover i { opacity: .88; }
+.act.block i { color: var(--alert); }
+.act[aria-pressed="true"] i, .act[aria-pressed="true"]:hover i { border-color: var(--ink); background: var(--ink); color: var(--panel); }
+.act:focus-visible { outline-offset: 4px; border-radius: 7px; }
+.naming label { width: min(300px, 100%); text-align: left; }
+.naming label span { display: block; margin-bottom: 5px; font-size: 13px; color: var(--soft); }
+.naming .does { flex-wrap: wrap; justify-content: center; }
+.about .naming .push { min-width: 0; }
+.naming p { max-width: 40ch; }
+.naming .alert { margin: 0; color: var(--alert); }
+.naming .alert:empty { display: none; }
 .about .who { gap: 12px; padding: 12px 20px 20px; }
 .about .who p { overflow-wrap: anywhere; }
 .about .status { color: var(--ink); }
@@ -118,12 +147,12 @@ h2 { padding: 12px 8px 4px; font-size: 13px; font-weight: 600; color: var(--soft
 @media (max-height: 480px) { .about .who { gap: 8px; padding: 0 20px 12px; } .about .who .face { width: 56px; height: 56px; border-radius: 10px; font-size: 22px; } }
 .empty { padding: 56px 20px; text-align: center; }
 .empty p { max-width: 36ch; margin: 4px auto 0; }
-.about .block { color: var(--alert); }
 .about .row .push { min-width: 0; }
 .last { margin-top: 14px; padding-top: 8px; border-top: 1px solid var(--line); }
 .sure { width: min(340px, calc(100vw - 32px)); padding: 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--ink); }
 .sure::backdrop { background: rgb(12 17 19 / .5); }
 .sure p { color: var(--ink); font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+.sure .more { margin-top: 6px; color: var(--soft); font-size: 14px; font-weight: 400; }
 .sure .does { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 .foot { padding: 14px 8px; }
 .settings h2 { padding: 0 0 8px; font-size: 14px; color: var(--ink); }

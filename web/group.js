@@ -378,8 +378,9 @@ function goodbye(call) {
   if (!call.line || !call.since) return last;
   const { host, name } = call.line;
   return [
-    ['trunk', 'trunk-action', { 'leave-room': { host, name } }],
+    // our agent first: what Trunk then says about who's left is newer than what we know
     ['calls', 'json', { left: { host, name, who: ships(call), members: call.group.members } }],
+    ['trunk', 'trunk-action', { 'leave-room': { host, name } }],
     ...last,
   ];
 }

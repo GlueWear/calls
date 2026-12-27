@@ -15,6 +15,7 @@ const LANE = 'calls-media'; // says whether a picture or the mic is on
 const LANES = [LANE, 'ursketch-media'];
 const GATHER = 5000; // the longest we spend finding out how we can be reached
 const OFFER = 12000; // ...so an offer this long after its ring isn't coming
+const AGAIN = 6000; // ...but Trunk gives it again to a page that has just begun to listen
 
 let now = null; // the call this page is on
 let tell = () => {};
@@ -34,6 +35,43 @@ function check(type, how) {
   if (!how?.sdp || !how.fpr || mark(how.sdp) !== how.fpr) throw new Error('That call’s security check failed, so it was ended.');
   return { type, sdp: how.sdp };
 }
+
+// OFFERS TRUNK GAVE THIS PAGE, for calls that haven't been answered yet
+const offers = new Map(); // call id -> { from, offer }
+function keep(from, { offer, reject, hangup }) {
+  if (offer?.id) {
+    offers.delete(offer.id);
+    offers.set(offer.id, { from, offer });
+    if (offers.size > 16) offers.delete(offers.keys().next().value);
+  }
+  offers.delete((reject ?? hangup)?.id);
+}
+const kept = ({ id, ship: from }) => (offers.get(id)?.from === from ? offers.get(id).offer : null);
+
+// WHEN THIS PAGE BEGAN TO LISTEN TO TRUNK. A call that was ringing already is told
+// to it again then, with its offer. Trunk does that from wire 21 on
+let began = 0;
+let again = true;
+export function listening(wire) {
+  again = wire >= 21;
+  began = Date.now();
+  now?.look?.();
+}
+
+// The offer follows the ring by a few seconds. Someone who answers from a
+// notification is here before this page has heard anything, however long it's rung
+const wait = (call, at) => new Promise((done) => {
+  const start = Date.now();
+  let late;
+  call.arrived = () => { clearTimeout(late); call.look = null; done(); };
+  call.look = () => {
+    clearTimeout(late);
+    // not listening yet: that's still to come, but not for ever
+    const from = began || start + OFFER;
+    late = setTimeout(call.arrived, Math.max(0, at + OFFER - Date.now(), again ? from + AGAIN - Date.now() : 0));
+  };
+  call.look();
+});
 
 async function iceServers() {
   const list = await ship.scry('trunk', '/ice').catch(() => null);
@@ -197,20 +235,15 @@ export async function dial(who) {
 // one of the incoming calls our agent is holding
 export async function answer(held) {
   if (now) await hangUp();
-  const call = now = fresh({ id: held.id, ship: held.ship, dir: 'in', phase: 'starting', offer: held.offer, told: true });
+  const call = now = fresh({ id: held.id, ship: held.ship, dir: 'in', phase: 'starting', offer: held.offer ?? kept(held), told: true });
   tell();
   try {
     call.mic = await openMic();
     if (now !== call) return stop(call.mic);
     if (!call.offer) {
-      // It follows the ring by a few seconds. Trunk gives it only to pages that
-      // were loaded when it came, so for an older call there's no use waiting
       call.phase = 'waiting';
       tell();
-      await new Promise((done) => {
-        call.arrived = done;
-        setTimeout(done, Math.min(OFFER, Math.max(0, held.at + OFFER - Date.now())));
-      });
+      await wait(call, Math.min(held.at, Date.now()));
       if (now !== call) return;
       if (!call.offer) {
         call.phase = 'missing';
@@ -267,7 +300,8 @@ export async function hangUp(note) {
   const call = now;
   close(note);
   if (!call?.told) return;
-  await Promise.allSettled([signal(call, 'hangup'), calls({ end: ending(call) })]);
+  // our agent first: once Trunk has it, it only knows that some device of ours was done with it
+  await Promise.allSettled([calls({ end: ending(call) }), signal(call, 'hangup')]);
 }
 
 // the page is going away
@@ -276,8 +310,8 @@ window.addEventListener('pagehide', () => {
   close();
   if (call?.told) {
     ship.last([
-      ['trunk', 'trunk-action', { send: { ship: call.ship, sig: { hangup: { id: call.id } } } }],
       ['calls', 'json', { end: ending(call) }],
+      ['trunk', 'trunk-action', { send: { ship: call.ship, sig: { hangup: { id: call.id } } } }],
     ]);
   }
 });
@@ -285,6 +319,7 @@ window.addEventListener('pagehide', () => {
 // what Trunk says about a call this page is on
 export async function hear({ from, sig }) {
   const call = now;
+  keep(from, sig);
   if (!call || from !== call.ship) return;
   const { offer, accept, reject, hangup } = sig;
   const its = (x) => x?.id === call.id;

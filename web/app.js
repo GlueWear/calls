@@ -17,6 +17,7 @@ import { zoom } from './zoom.js';
 import { awake } from './awake.js';
 import * as voice from './voice.js';
 import * as tape from './record.js';
+import * as photo from './photo.js';
 import * as tlon from './tlon.js';
 
 const $ = (id) => document.getElementById(id);
@@ -27,7 +28,7 @@ let recents = [];
 let missed = 0; // since you last looked at them
 let tab = 'contacts';
 let find = ''; // what's typed in the search box, on whichever tab
-let shown = []; // the pages open over the list, the last on top: { who } or { group, title }
+let shown = []; // the pages open over the list, the last on top: { who }, { group, title } or { naming, node }
 let reach = 0; // how far down the list was
 let picking = null; // choosing who to call, for a call with several people
 let voicemail = []; // for us: { id, ship, at, ms, heard }
@@ -36,6 +37,8 @@ let note = null; // { text, ship?, bad? }
 let failed = null; // a group call that never got going: { group, text, server }
 let trunkIs = 'here'; // 'here', 'missing' or 'coming'
 let serverIs = { state: 'checking' };
+let hears = null; // whether Trunk tells our agent of calls: true, false, or null if it hasn't said
+let wire = 0; // how new Trunk is
 let cutOff = false;
 let ready = false;
 
@@ -82,6 +85,7 @@ const leave = async (who) => {
   bars();
   tried(voice.record(who));
 };
+const naming = () => shown.at(-1)?.naming; // giving someone a nickname or a photo
 const on2 = (n) => (n === 1 ? '1 person is on it' : `${n} people are on it`);
 const say = (text, more = {}) => { note = { text, ...more }; bars(); };
 const tried = (promise) => promise.catch((e) => say(e.message, { bad: true }));
@@ -141,9 +145,14 @@ function active() {
   // opened from a notification about voicemail, that's what they came for
   const isNew = all.some((id) => !known?.has(id)) && (known || tab !== 'voicemail');
   if (told) known = new Set(all);
-  if (isNew && tab !== 'active' && !find.trim() && !picking) { const was = tab; go('active'); from = was; } else if (!all.length && tab === 'active' && from) go(from);
+  if (isNew && tab !== 'active' && !find.trim() && !picking && !naming()) { const was = tab; go('active'); from = was; } else if (!all.length && tab === 'active' && from) go(from);
   else if (tab === 'active' && !find.trim()) draw();
 }
+
+// Trunk tells our agent of calls only once the owner has switched that on there
+const LATER = 'calls.hears.later'; // they've been told, and put it away. It's in Settings too
+const TURN_ON = 'In Trunk, under “Apps that hear calls”, switch on calls.';
+const openTrunk = (className = '') => make('a', { className, href: '/apps/trunk', target: '_blank' }, 'Open Trunk');
 
 // BARS across the top: anything you should know. Someone calling is there only while
 // you can't see the tabs, being on another call
@@ -156,10 +165,12 @@ const bars = steady(() => {
   document.title = ringing.length ? `${nameOf(ringing[0].ship)} is calling` : cur() ? `Call ${cur().ship ? `with ${nameOf(cur().ship)}` : people.place(cur().group)}` : 'Calls';
   active();
   $('bars').replaceChildren(...[
-    ...(cur() || voice.current() || failed ? ringing.map(ringingBar) : []),
+    ...(cur() || voice.current() || failed || naming() ? ringing.map(ringingBar) : []),
     cutOff && bar('bad', null, 'Can’t reach your ship', 'Calls will be back when it is.'),
     trunkIs === 'missing' && bar('', null, 'Calls needs Trunk', 'It connects calls between ships.', push('Install', install, 'strong')),
     trunkIs === 'coming' && bar('', null, 'Installing Trunk…', 'This can take a minute.'),
+    hears === false && !cur() && !ringing.length && !localStorage.getItem(LATER) && bar('', null, 'Hear calls while Calls is closed', TURN_ON, openTrunk('push strong'),
+      make('button', { className: 'plain', title: 'Dismiss', 'aria-label': 'Dismiss', onclick: () => { localStorage.setItem(LATER, '1'); bars(); } }, icon('gone'))),
     note && bar(note.bad ? 'bad' : '', note.group ? groupFace(note.group) : note.ship ? face(note.ship) : null, note.group?.title ?? (note.ship ? nameOf(note.ship) : note.text), note.ship || note.group ? note.text : '',
       note.ship && note.text === 'They declined.' && push('Leave a voicemail', () => leave(note.ship)),
       note.ship && push('Call again', () => start(note.ship)),
@@ -175,6 +186,11 @@ const row = (lead, title, text, does, onclick, ...more) => make('div', { classNa
     make('span', { className: 'words' }, make('b', {}, title), text && make('small', {}, ...[text].flat()))),
   more);
 
+// HOW YOU STAND with someone in %pals, as an arrow by their name wherever it's listed
+const BOND = { to: 'You added them', from: 'They added you', both: 'You’re pals' };
+const arrow = (who) => { const how = people.bond(who); return how && make('span', { className: `bond ${how}`, role: 'img', title: BOND[how], 'aria-label': BOND[how] }, icon(how)); };
+const named = (who) => { const its = arrow(who); return its ? make('span', { className: 'named' }, make('span', {}, nameOf(who)), its) : nameOf(who); };
+
 // Pressing a row calls. What's behind them is on a page of its own, from the button
 // at the end: someone's profile, or who's in a group
 const infoButton = (page, name) => make('button', { className: 'plain info', title: `Info about ${name}`, 'aria-label': `Info about ${name}`, onclick: () => turnTo(page) }, icon('info'));
@@ -187,7 +203,7 @@ const groupRow = (g) => {
   return row(groupFace(g), g.title, on ? `On a call: ${on2(on.who.length)}` : others(g.members.length), callName(g), () => join(g), aboutGroup(g));
 };
 const groupsBy = (t) => people.groups.filter((g) => g.title.toLowerCase().includes(t.toLowerCase()));
-const person = (who, text = '') => row(face(who), nameOf(who), [nameOf(who) !== who && who, blocked.has(who) && 'Blocked', text].filter(Boolean).join(' · '), blocked.has(who) ? `${nameOf(who)} is blocked` : `Call ${nameOf(who)}`, () => start(who), aboutPerson(who));
+const person = (who, text = '') => row(face(who), named(who), [nameOf(who) !== who && who, blocked.has(who) && 'Blocked', text].filter(Boolean).join(' · '), blocked.has(who) ? `${nameOf(who)} is blocked` : `Call ${nameOf(who)}`, () => start(who), aboutPerson(who));
 const empty = (title, text) => make('div', { className: 'empty' }, make('b', {}, title), make('p', {}, text));
 
 // what's typed: a ship by its whole name first, then everyone and every group like it
@@ -234,7 +250,7 @@ let meant = -Infinity; // when we were last asked for something in particular
 function front() {
   lookAtTlon();
   const { ringing, rooms, elsewhere } = goings();
-  if (!chat || pressing() || performance.now() - meant < 1000 || cur() || voice.current() || picking || find.trim() || ringing.length + rooms.length + elsewhere.length) return;
+  if (!chat || pressing() || performance.now() - meant < 1000 || cur() || voice.current() || picking || naming() || find.trim() || ringing.length + rooms.length + elsewhere.length) return;
   go('contacts');
 }
 
@@ -250,16 +266,114 @@ function turnTo(page) {
 // aren't told: to them it's as if you don't pick up
 const setBlocked = (who, yes) => tried(trunk({ [yes ? 'block' : 'unblock']: who }));
 function askBlock(who) {
+  sure(`Are you sure you want to block ${nameOf(who)}?`, 'Block', () => {
+    // on a call with them in another window: we'd not hear them hang up
+    for (const c of live) if (c.ship === who && (c.up || c.dir === 'out')) tried(end(c));
+    setBlocked(who, true);
+  });
+}
+function sure(asked, yes, then, more = '') {
   const box = make('dialog', { className: 'sure', 'aria-labelledby': 'sure', onclose: () => box.remove() },
-    make('p', { id: 'sure' }, `Are you sure you want to block ${nameOf(who)}?`),
-    make('div', { className: 'does' }, push('Cancel', () => box.close()), push('Block', () => {
-      box.close();
-      // on a call with them in another window: we'd not hear them hang up
-      for (const c of live) if (c.ship === who && (c.up || c.dir === 'out')) tried(end(c));
-      setBlocked(who, true);
-    }, 'stop')));
+    make('p', { id: 'sure' }, asked), more && make('p', { className: 'more' }, more),
+    make('div', { className: 'does' }, yes ? [push('Cancel', () => box.close()), push(yes, () => { box.close(); then(); }, 'stop')] : push('Close', () => box.close())));
   document.body.append(box);
   box.showModal();
+}
+
+// YOUR CONTACTS, in Tlon, and YOUR PALS, in %pals. One thing at a time
+let changing = false;
+const change = async (does) => {
+  if (changing) return;
+  changing = true;
+  await tried(does());
+  changing = false;
+  redraw();
+};
+function dropContact(who) {
+  const { name, picture } = people.gave(who);
+  const go = () => change(() => people.letGo(who));
+  if (!name && !picture) return go();
+  const what = name && picture ? 'nickname and photo' : name ? 'nickname' : 'photo';
+  sure(`Remove ${nameOf(who)} from your contacts?`, 'Remove', go, `The ${what} you gave them will go too.`);
+}
+const palled = (who) => change(async () => {
+  if (!people.isPal(who)) return people.setPal(who, true);
+  const lists = await people.palLists(who);
+  if (people.bond(who) !== 'both' && !lists.length) return people.setPal(who, false);
+  sure(`Remove ${nameOf(who)} as a pal?`, 'Remove', () => change(() => people.setPal(who, false)), lists.length ? 'They’ll come off your lists in Pals too.' : '');
+});
+
+// A NICKNAME AND A PHOTO for someone. Only you see them, here and in Tlon. It's one
+// page that's kept as it is while you type, whatever news comes
+function nameThem(who) {
+  const had = people.gave(who);
+  let file = null; // one you've just chosen
+  let picture = had.picture;
+  let local = '';
+  let busy = false;
+  const can = photo.canKeep(); // asked now, so the button knows at once
+  const clear = () => { URL.revokeObjectURL(local); local = ''; };
+  const box = make('input', {
+    type: 'text', id: 'nickname', maxLength: 30, value: had.name, placeholder: people.about(who).name || who, autocomplete: 'off', spellcheck: false,
+    oninput: () => look(), onkeydown: (e) => { if (e.key === 'Enter' && !save.disabled) save.click(); },
+  });
+  const pick = make('input', { type: 'file', accept: 'image/*', hidden: true, onchange: () => {
+    if (!pick.files[0]) return;
+    clear();
+    [file] = pick.files;
+    local = URL.createObjectURL(file);
+    pick.value = '';
+    look();
+  } });
+  const seen = make('div', { className: 'seen' });
+  const said = make('p', { className: 'alert', role: 'alert' });
+  const choose = push('Choose a photo', async () => {
+    if (await can) pick.click();
+    else sure('Photos need storage', '', null, 'To add a photo, set up S3 storage on your ship.');
+  });
+  const drop = push('Remove photo', () => { clear(); file = null; picture = ''; look(); });
+  const back = () => { clear(); if (shown.at(-1) === page) turnBack(); };
+  const cancel = push('Cancel', back);
+  const save = push('Save', async () => {
+    busy = true;
+    said.textContent = '';
+    look();
+    try {
+      const as = {};
+      if (file) as.picture = await photo.keep(file);
+      else if (picture !== had.picture) as.picture = picture;
+      if (box.value.trim() !== had.name) as.name = box.value.trim();
+      await people.keepAs(who, as);
+      back();
+      redraw();
+    } catch (e) {
+      busy = false;
+      said.textContent = e.message;
+      look();
+    }
+  }, 'go');
+  function look() {
+    const name = box.value.trim();
+    const long = new TextEncoder().encode(name).length > 64; // Tlon's limit
+    if (long) said.textContent = 'That nickname is too long.';
+    else if (!busy && said.textContent.startsWith('That nickname')) said.textContent = '';
+    seen.replaceChildren(face(who, 'huge', local || picture || people.about(who).picture || ''));
+    drop.hidden = !file && !picture;
+    for (const one of [box, choose, drop]) one.disabled = busy;
+    save.disabled = busy || long || (!file && picture === had.picture && name === had.name);
+    save.textContent = busy ? 'Saving…' : 'Save';
+  }
+  look();
+  const node = make('div', { className: 'list about' }, make('button', { className: 'back', onclick: back }, icon('more'), nameOf(who)),
+    make('div', { className: 'who naming' }, seen, make('div', { className: 'does' }, choose, drop, pick),
+      make('label', { htmlFor: 'nickname' }, make('span', {}, 'Nickname'), box),
+      make('p', {}, `Only you see these, here and in Tlon.${people.book.has(who) ? '' : ' Saving adds them to your contacts.'}`), said,
+      make('div', { className: 'does' }, cancel, save)));
+  const page = { naming: true, who, node };
+  shown.push(page);
+  draw();
+  $('view').scrollTop = 0;
+  if (!media.touch) box.focus();
 }
 // they can't be called: Trunk wouldn't let their answer through. So this says why
 function blockedOne(who) {
@@ -282,6 +396,7 @@ function turnBack() {
 }
 function aboutView() {
   const page = shown.at(-1);
+  if (page.naming) return [page.node];
   const before = shown.at(-2);
   const back = make('button', { className: 'back', onclick: turnBack }, icon('more'), before ? before.title ?? nameOf(before.who) : 'Back');
   const call = (text, onclick) => make('button', { className: 'push go', onclick }, icon('phone'), text);
@@ -289,11 +404,22 @@ function aboutView() {
   if (page.who) {
     const { status, bio } = people.about(page.who);
     const name = nameOf(page.who);
+    const no = blocked.has(page.who);
+    const other = page.who !== ship.name && !no;
+    const how = people.bond(page.who);
+    const act = (pic, text, onclick, kind = '', more = {}) => make('button', { className: `act ${kind}`, onclick, ...more }, make('i', {}, icon(pic)), text);
     return [make('div', { className: 'list about' }, back, make('div', { className: 'who' }, face(page.who, 'huge'),
-      make('div', {}, make('h1', {}, name), name !== page.who && make('p', {}, page.who)),
+      make('div', {}, make('div', { className: 'title' }, make('h1', {}, name),
+        how && make('button', { className: `plain bond ${how}`, title: BOND[how], 'aria-label': BOND[how], onclick: () => { page.told = !page.told; draw(); } }, icon(how)),
+        other && people.has.tlon && make('button', { className: 'plain', title: 'Nickname and photo', 'aria-label': `Give ${name} a nickname or a photo`, onclick: () => nameThem(page.who) }, icon('pencil'))),
+      name !== page.who && make('p', {}, page.who), how && page.told && make('p', { role: 'status' }, BOND[how])),
       status && make('p', { className: 'status' }, linked(status)),
-      ...(blocked.has(page.who) ? [make('p', {}, `You blocked ${name}. They can’t call you or leave you voicemail, and you can’t call them.`), make('button', { className: 'push', onclick: () => setBlocked(page.who, false) }, 'Unblock')]
-        : [call('Call', () => start(page.who)), trunkIs === 'here' && page.who !== ship.name && make('button', { className: 'push block', onclick: () => askBlock(page.who) }, icon('block'), 'Block')]),
+      ...(no ? [make('p', {}, `You blocked ${name}. They can’t call you or leave you voicemail, and you can’t call them.`), make('button', { className: 'push', onclick: () => setBlocked(page.who, false) }, 'Unblock')]
+        : [make('div', { className: 'acts' },
+          act('phone', 'Call', () => start(page.who), 'call'),
+          other && people.has.tlon && (people.book.has(page.who) ? act('drop', 'Remove contact', () => dropContact(page.who)) : act('add', 'Add contact', () => change(() => people.keepAs(page.who)))),
+          other && people.has.pals && act('people', 'Pals', () => palled(page.who), '', { 'aria-pressed': String(people.isPal(page.who)), title: people.isPal(page.who) ? 'Remove as a pal' : 'Add as a pal' }),
+          other && trunkIs === 'here' && act('block', 'Block', () => askBlock(page.who), 'block'))]),
       bio && make('p', { className: 'bio' }, linked(bio))))];
   }
   const g = people.groups.find((one) => one.flag === page.group.flag) ?? page.group; // as it is now
@@ -349,7 +475,7 @@ function recentsView() {
       const missed = r.dir === 'in' && r.how === 'missed';
       const g = r.group && people.groupOf(r.group);
       const name = g ? g.title : nameOf(r.ship);
-      const line = row(g ? groupFace(g) : face(r.ship), name, [
+      const line = row(g ? groupFace(g) : face(r.ship), g ? name : named(r.ship), [
         icon(r.dir), [g ? (missed ? 'Missed group call' : 'Group call') : HOW[r.dir][r.how], when(r.at), r.how === 'talked' && lasted(r.lasted)].filter(Boolean).join(' · '),
       ], g ? callName(g) : `Call ${name}`, () => (g ? join(g) : start(r.ship)),
       make('button', { className: 'plain faint', title: 'Remove', 'aria-label': `Remove this call with ${name}`, onclick: () => tried(calls({ forget: r.id })) }, icon('gone')),
@@ -371,7 +497,7 @@ function voicemailView() {
     const its = playing?.key === key ? playing.phase : '';
     const hear = () => tried(voice.hear(mine ? 'sent' : v.ship, v.id, name));
     const label = its ? 'Stop' : `Play voicemail ${mine ? 'to' : 'from'} ${name}`;
-    const line = row(face(v.ship), name, [
+    const line = row(face(v.ship), named(v.ship), [
       its === 'getting' ? 'Getting it from their ship…' : [when(v.at), long(v.ms), mine && !v.got && 'Not delivered yet'].filter(Boolean).join(' · '),
     ], label, hear,
     make('button', { className: 'plain faint', title: 'Delete', 'aria-label': `Delete voicemail ${mine ? 'to' : 'from'} ${name}`, onclick: () => { if (its) voice.hush(); tried(calls(mine ? { 'forget-sent': v.id } : { 'forget-voice': { ship: v.ship, id: v.id } })); } }, icon('gone')),
@@ -463,7 +589,11 @@ function settingsView() {
       text && make('p', { className: 'alert' }, text),
       ['none', 'partial'].includes(state) && make('button', { className: 'push', onclick: ask }, `Get one from ${server.BROKER}`)),
     trunkIs === 'here' && make('section', {}, make('h2', {}, 'Who can call you'),
-      make('p', {}, 'Trunk decides this for all your calling apps. ', make('a', { href: '/apps/trunk', target: '_blank' }, 'Open Trunk'))),
+      make('p', {}, 'Trunk decides this for all your calling apps. ', openTrunk())),
+    trunkIs === 'here' && make('section', {}, make('h2', {}, 'When Calls is closed'), hears
+      ? make('p', {}, 'You’re told of every call.')
+      : make('p', {}, 'You’re told when someone who has Calls rings you. For calls from other apps, like Talon, ',
+        ...(hears === null && wire < server.EVENTS ? ['Trunk has to be updated first.'] : ['Trunk has to let Calls hear them. ', TURN_ON, ' ', openTrunk()]))),
   ].filter(Boolean);
 }
 
@@ -479,6 +609,7 @@ function draw() {
     else $('view').replaceChildren(picking.all);
     return;
   }
+  if (naming() && shown.at(-1).node.parentNode === $('view')) return; // or you'd lose your place in what you're typing
   $('view').replaceChildren(...(shown.length ? aboutView : find.trim() ? resultsView : VIEWS[tab])());
 }
 
@@ -596,7 +727,7 @@ function build(c) {
     end: control(c.group ? 'Leave' : 'Hang up', 'down', () => (c.group ? group.leave() : call.hangUp()), 'stop'),
     menu: make('div', { className: 'menu', hidden: true }),
     back: make('div', { className: 'missing', hidden: true },
-      make('p', {}, 'This call came in before Calls was open, so it can’t be picked up. You can call them back.'),
+      make('p', {}, 'This call can’t be picked up any more. You can call them back.'),
       make('button', { className: 'push go', onclick: async () => { await call.hangUp(); start(c.ship); } }, icon('phone'), 'Call back')),
   };
   if (!c.group) parts.who = make('div', { className: 'who' }, face(c.ship, 'huge'), make('h1', {}, nameOf(c.ship)), parts.leave);
@@ -892,14 +1023,20 @@ function policy(now) {
 }
 const listed = () => { if (tab !== 'settings' || shown.length || find.trim()) redraw(); };
 
+// What the card asks for waits for this: Trunk's answers only come to a page that's listening
+let listens;
+const listening = new Promise((done) => { listens = done; });
+
 async function withTrunk() {
   bars();
+  wire ||= await server.trunkWire();
   await ship.watch('trunk', '/calls', (msg) => {
     if (msg.recv) call.hear(msg.recv);
     if (msg.policy) policy(msg.policy);
     group.hear(msg);
     pass(msg);
-  }, () => say('Trunk won’t let Calls hear about calls. Update Trunk, then reload.', { bad: true }));
+  }, () => say('Trunk won’t let Calls hear about calls. Update Trunk, then reload.', { bad: true })).finally(listens);
+  call.listening(wire);
   // Is anybody on the lines we know? Asked once, now. Their hosts tell us of any
   // change after this
   const [ours, others] = await Promise.all([ship.scry('trunk', '/rooms'), ship.scry('trunk', '/lines')]).catch(() => [[], []]);
@@ -957,7 +1094,7 @@ async function begin() {
       bars();
       if (!heard) {
         heard = true;
-        named.finally(() => {
+        Promise.allSettled([named, listening]).then(() => {
           wanted();
           card.onWant(wanted);
         });
@@ -980,13 +1117,24 @@ async function begin() {
       badge();
       if (tab === 'voicemail') redraw();
     }
+    if ('access' in msg) {
+      hears = msg.access;
+      if (tab === 'settings') redraw();
+      bars();
+    }
   });
+  // what's different since: a name, a contact, who's a pal
+  const news = () => { if (tab !== 'settings' || shown.length || find.trim()) redraw(); bars(); };
+  named.then(() => people.follow(news)).catch(() => {});
+  ship.onback = () => people.load().then(news, () => {});
   named.finally(() => {
     ready = true;
     if (tab !== 'settings' || find.trim() || picking) redraw();
     bars();
   });
-  if (await server.hasTrunk()) return withTrunk();
+  wire = await server.trunkWire();
+  if (wire) return withTrunk();
+  listens();
   trunkIs = 'missing';
   bars();
 }

@@ -136,6 +136,6 @@ await ship.watch('calls', '/ui', (msg) => {
   }
   draw();
 });
-people.load().then(draw);
+people.load().then(() => { draw(); people.follow(draw); });
 // while the card is here, calls from people who don't have Calls show too
 ship.watch('trunk', '/calls', (msg) => { if (msg.policy) { people.block(msg.policy); draw(); } pass(msg); }, () => {}).catch(() => {});
