@@ -10,6 +10,35 @@ export function make(tag, props = {}, ...kids) {
   return node;
 }
 
+// WHAT SOMEONE WROTE, with the web addresses in it to press. Each shows where it
+// really goes, so [a name](https://...) becomes: a name (https://...). Anything
+// that isn't plainly a web address stays as text. It's a list of text and { url, text }
+export function parts(said) {
+  const text = said.replace(/\[([^[\]\n]+)\]\((https?:\/\/[^\s()]+(?:\([^\s()]*\)[^\s()]*)*)\)/gi, '$1 ($2)');
+  const all = [];
+  let at = 0;
+  for (const found of text.matchAll(/(?:https?:\/\/|www\.)[^\s<>"\u200b-\u200f\u202a-\u202e\u2060-\u2069]+/gi)) {
+    if ((/^w/i.test(found[0]) ? /[\w@./-]/ : /\w/).test(text[found.index - 1] ?? ' ')) continue; // in the middle of a word
+    let link = found[0];
+    for (let was; was !== link;) { // the end of the sentence isn't the address's
+      was = link;
+      link = link.replace(/[.,;:!?'*_…’”]+$/, '');
+      if (/[)\]]$/.test(link) && link.split(link.endsWith(')') ? '(' : '[').length < link.split(link.at(-1)).length) link = link.slice(0, -1);
+    }
+    const bare = /^w/i.test(link);
+    if (bare && !/^www\.[^./]+\.[^.]/i.test(link)) continue;
+    let url;
+    try { url = new URL(bare ? `https://${link}` : link); } catch { continue; }
+    if (url.username || url.password) continue; // https://a.com@b.com goes to b.com
+    if (found.index > at) all.push(text.slice(at, found.index));
+    all.push({ url: url.href, text: link });
+    at = found.index + link.length;
+  }
+  if (at < text.length) all.push(text.slice(at));
+  return all;
+}
+export const linked = (said) => parts(said).map((one) => (one.url ? make('a', { href: one.url, target: '_blank', rel: 'noopener noreferrer' }, one.text) : one));
+
 const DRAWN = {
   phone: '<path d="M6.6 3.5h2.6l1.6 4-2 1.5a12 12 0 0 0 6.2 6.2l1.5-2 4 1.6v2.6a2.1 2.1 0 0 1-2.3 2.1A17.2 17.2 0 0 1 4.5 5.8a2.1 2.1 0 0 1 2.1-2.3Z"/>',
   down: '<path transform="rotate(135 12 12)" d="M6.6 3.5h2.6l1.6 4-2 1.5a12 12 0 0 0 6.2 6.2l1.5-2 4 1.6v2.6a2.1 2.1 0 0 1-2.3 2.1A17.2 17.2 0 0 1 4.5 5.8a2.1 2.1 0 0 1 2.1-2.3Z"/>',

@@ -2,7 +2,7 @@
 
 import { ship, calls, trunk, decline, hush, end, pass } from './ship.js';
 import * as card from './between.js';
-import { make, icon, steady, pressing } from './dom.js';
+import { make, icon, steady, pressing, linked } from './dom.js';
 import { toShip } from './names.js';
 import * as people from './people.js';
 import * as server from './server.js';
@@ -291,10 +291,10 @@ function aboutView() {
     const name = nameOf(page.who);
     return [make('div', { className: 'list about' }, back, make('div', { className: 'who' }, face(page.who, 'huge'),
       make('div', {}, make('h1', {}, name), name !== page.who && make('p', {}, page.who)),
-      status && make('p', { className: 'status' }, status),
+      status && make('p', { className: 'status' }, linked(status)),
       ...(blocked.has(page.who) ? [make('p', {}, `You blocked ${name}. They can’t call you or leave you voicemail, and you can’t call them.`), make('button', { className: 'push', onclick: () => setBlocked(page.who, false) }, 'Unblock')]
         : [call('Call', () => start(page.who)), trunkIs === 'here' && page.who !== ship.name && make('button', { className: 'push block', onclick: () => askBlock(page.who) }, icon('block'), 'Block')]),
-      bio && make('p', { className: 'bio' }, bio)))];
+      bio && make('p', { className: 'bio' }, linked(bio))))];
   }
   const g = people.groups.find((one) => one.flag === page.group.flag) ?? page.group; // as it is now
   const going = people.callIn(g)?.who ?? [];
