@@ -115,7 +115,7 @@ class Ship {
     if (msg.response === 'poke') {
       const poke = this.#pokes.get(msg.id);
       this.#pokes.delete(msg.id);
-      if ('err' in msg) poke?.fail(new Error('Your ship refused that.'));
+      if ('err' in msg) poke?.fail(Object.assign(new Error('Your ship refused that.'), { refused: true }));
       else poke?.done();
       return;
     }

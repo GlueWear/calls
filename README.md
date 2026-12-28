@@ -39,8 +39,8 @@ call server of the ship that hosts it.
 
 The agent is there for when the page isn't open. It hears of calls from other
 ships, keeps recent calls and voicemail, and tells Starscape. If your Trunk can tell
-other apps about calls, you can allow that for Calls in Trunk, and then calls from
-any app that uses Trunk ring here with no page open.
+other apps about calls, Calls has a **Turn on** button for that. Then calls from any
+app that uses Trunk ring here with no page open.
 
 The agent doesn't poll and has no repeating timers. Its one clock is set when
 someone rings you, for that call alone, in case their ship drops off before it can

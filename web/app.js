@@ -149,9 +149,29 @@ function active() {
   else if (tab === 'active' && !find.trim()) draw();
 }
 
-// Trunk tells our agent of calls only once the owner has switched that on there
+// Trunk tells our agent of calls only once the owner has switched that on. They can
+// here: their press goes to Trunk as one on its own page would. We never do it for
+// them. If Trunk won't have it from here, we send them there
 const LATER = 'calls.hears.later'; // they've been told, and put it away. It's in Settings too
 const TURN_ON = 'In Trunk, under “Apps that hear calls”, switch on calls.';
+let refused = false;
+let slowly = 0;
+let turning = ''; // 'pressed', then 'slow' if it takes long enough to be worth a sign
+function turned(to) {
+  if (to === turning) return;
+  turning = to;
+  bars();
+  if (tab === 'settings') redraw();
+}
+async function turnOn() {
+  turned('pressed');
+  clearTimeout(slowly);
+  slowly = setTimeout(() => turning && turned('slow'), 500);
+  // once it's on, our agent says so, and that's when it's done
+  await trunk({ 'app-events': { agent: 'calls', allow: true } }).catch((e) => { refused = e.refused; turned(''); });
+}
+const turnOnButton = (kind = '') => make('button', { className: `push ${kind}`, onclick: turnOn, disabled: !!turning },
+  ...(turning === 'slow' ? [make('i', { className: 'busy', 'aria-hidden': 'true' }), 'Turning on'] : ['Turn on']));
 const openTrunk = (className = '') => make('a', { className, href: '/apps/trunk', target: '_blank' }, 'Open Trunk');
 
 // BARS across the top: anything you should know. Someone calling is there only while
@@ -169,7 +189,7 @@ const bars = steady(() => {
     cutOff && bar('bad', null, 'Can’t reach your ship', 'Calls will be back when it is.'),
     trunkIs === 'missing' && bar('', null, 'Calls needs Trunk', 'It connects calls between ships.', push('Install', install, 'strong')),
     trunkIs === 'coming' && bar('', null, 'Installing Trunk…', 'This can take a minute.'),
-    hears === false && !cur() && !ringing.length && !localStorage.getItem(LATER) && bar('', null, 'Hear calls while Calls is closed', TURN_ON, openTrunk('push strong'),
+    hears === false && !cur() && !ringing.length && !localStorage.getItem(LATER) && bar('', null, 'Hear calls while Calls is closed', refused ? TURN_ON : 'Lets Trunk tell Calls when someone is calling you.', refused ? openTrunk('push strong') : turnOnButton('strong'),
       make('button', { className: 'plain', title: 'Dismiss', 'aria-label': 'Dismiss', onclick: () => { localStorage.setItem(LATER, '1'); bars(); } }, icon('gone'))),
     note && bar(note.bad ? 'bad' : '', note.group ? groupFace(note.group) : note.ship ? face(note.ship) : null, note.group?.title ?? (note.ship ? nameOf(note.ship) : note.text), note.ship || note.group ? note.text : '',
       note.ship && note.text === 'They declined.' && push('Leave a voicemail', () => leave(note.ship)),
@@ -593,7 +613,8 @@ function settingsView() {
     trunkIs === 'here' && make('section', {}, make('h2', {}, 'When Calls is closed'), hears
       ? make('p', {}, 'You’re told of every call.')
       : make('p', {}, 'You’re told when someone who has Calls rings you. For calls from other apps, like Talon, ',
-        ...(hears === null && wire < server.EVENTS ? ['Trunk has to be updated first.'] : ['Trunk has to let Calls hear them. ', TURN_ON, ' ', openTrunk()]))),
+        ...(hears === null && wire < server.EVENTS ? ['Trunk has to be updated first.'] : ['Trunk has to let Calls hear them. ', ...(hears === false && !refused ? [] : [TURN_ON, ' ', openTrunk()])])),
+      hears === false && !refused && turnOnButton()),
   ].filter(Boolean);
 }
 
@@ -1119,6 +1140,7 @@ async function begin() {
     }
     if ('access' in msg) {
       hears = msg.access;
+      turning = '';
       if (tab === 'settings') redraw();
       bars();
     }
