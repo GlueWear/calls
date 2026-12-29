@@ -31,7 +31,7 @@ export function picker({ on = [], label, done }) {
     else chosen.push(who);
     box.value = '';
     draw();
-    if (chosen.includes(who)) chips.scrollTop = chips.scrollHeight;
+    if (chosen.includes(who)) chips.scrollLeft = chips.scrollWidth;
   }
   function found() {
     const exact = toShip(box.value);
