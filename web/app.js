@@ -1097,6 +1097,7 @@ async function begin() {
   asked();
   ship.onlost = (yes) => { cutOff = yes; bars(); };
   tlon.onFront(front);
+  tlon.onChange(lookAtTlon);
   document.documentElement.addEventListener('mouseenter', lookAtTlon);
   window.addEventListener('focus', seen);
   window.addEventListener('pointerdown', seen);

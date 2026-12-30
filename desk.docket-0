@@ -3,7 +3,7 @@
   info+'Voice, video and screen sharing with anyone on Urbit.'
   color+0x34.c759
   image+'/apps/calls/icon.svg'
-  version+[0 14 3]
+  version+[0 14 4]
   website+''
   license+'MIT'
   site+/apps/calls
